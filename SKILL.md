@@ -271,6 +271,12 @@ Layer 3 — plugin `harness-guard.js`:
 - if the batch is not fully claimed: rejects edits and names the missing
   activities.
 
+The asset targets the OpenCode 2.x plugin API: `export default
+Plugin.define({ id, setup })` and `ctx.tool.hook("execute.before", event)`.
+A V1 entrypoint does not load in 2.x. If the server log reports `Plugin must
+export a default definition with an id and an effect or setup function`, the
+project still carries the V1 shape and the guard is inactive.
+
 Layer 4 — harness: `--claim` rejects an activity that is not ready or not in the
 current batch; `--activity` rejects changed files outside `touches`.
 
@@ -511,6 +517,7 @@ release blocker, not a gate.
 | plugin: edit before batch complete | rejected |
 | plugin: state edit during batch | rejected |
 | plugin: edit inside claimed `touches` | allowed |
+| plugin: loads in OpenCode 2.x | no `failed to load plugin` in the server log |
 | `node --test scripts/harness-lib.spec.mjs` | green, < 1 s |
 
 Use a temporary fixture with stubbed gate commands before wiring real ones. The

@@ -266,6 +266,10 @@ Run in order, in the real repo:
 - [ ] Plugin: editing a source file while in planning (test on a branch) —
       rejected. Verify by calling the hook in a fixture, not by breaking the repo.
 - [ ] Plugin: editing state during a batch — rejected.
+- [ ] Plugin: loads in OpenCode 2.x — no `failed to load plugin` for
+      `.opencode/plugins/harness-guard.js` in
+      `~/.local/share/opencode/log/opencode.log`; a V1 entrypoint fails here and
+      leaves the guard inactive.
 - [ ] `{{HARNESS_CMD}} --story US-xxx` without approval — exit `3`.
 - [ ] `{{HARNESS_CMD}} --approve-story US-xxx --by <name>` then `--story` — green.
 - [ ] `git check-ignore -v activities.json progress/current.md` — ignored.

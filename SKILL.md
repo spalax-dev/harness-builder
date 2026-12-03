@@ -110,6 +110,7 @@ The engine is only half the harness. Ship the contract with it:
 | `opencode.json` (optional) | Shared permissions/safety denies |
 | `BACKLOG.md` | User stories (user-owned, coarse) |
 | `activities.json` | Activities of the selected story (local) |
+| `docs/harness/activities.schema.json` | JSON Schema for `activities.json` (tracked) |
 | `.harness/state.json` | Stage (tracked) |
 | `progress/current.md` | Live session |
 | `progress/history.md` | Durable record (tracked) |
@@ -423,11 +424,15 @@ Copy, do not reconstruct:
 | `assets/harness.mjs.tmpl` | `scripts/harness.mjs` |
 | `assets/harness-lib.mjs.tmpl` | `scripts/harness-lib.mjs` |
 | `assets/harness-lib.spec.mjs.tmpl` | `scripts/harness-lib.spec.mjs` |
-| `assets/activities.schema.json` | `activities.schema.json` |
+| `assets/activities.schema.json` | `docs/harness/activities.schema.json` |
 | `assets/package.scripts.json.tmpl` | merge into `package.json` |
 | `assets/GIT_TRACKING.md` | `docs/harness/git-tracking.md` |
 | `assets/gitignore.tmpl` | `.gitignore` |
 | `assets/ignores.txt` | `.prettierignore`, `.eslintignore`, structure walk |
+
+`activities.json` is created with
+`"$schema": "./docs/harness/activities.schema.json"` so editors validate it from
+the new location. The schema is tracked; `activities.json` stays local.
 
 ### Placeholders
 

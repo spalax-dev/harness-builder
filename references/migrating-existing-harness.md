@@ -87,11 +87,13 @@ the **harness-builder skill's** `assets/` directory, not the target repo's:
 
 ```bash
 # from the harness-builder skill assets
+mkdir -p docs/harness
 cp assets/harness.mjs.tmpl            scripts/harness.mjs
 cp assets/harness-lib.mjs.tmpl        scripts/harness-lib.mjs
 cp assets/harness-lib.spec.mjs.tmpl   scripts/harness-lib.spec.mjs
 cp assets/build_harness.mjs.tmpl      scripts/build_harness.mjs
 cp assets/opencode/plugins/harness-guard.js.tmpl .opencode/plugins/harness-guard.js
+cp assets/activities.schema.json      docs/harness/activities.schema.json
 node scripts/build_harness.mjs "<project>" "<description>"
 ```
 
@@ -99,6 +101,11 @@ node scripts/build_harness.mjs "<project>" "<description>"
 `activities.json`, `BACKLOG.md`, `progress/*` and the planning folders **only if
 missing**. It never overwrites an existing file, so run it after the backup and
 inspect what it reports.
+
+`activities.json` starts with
+`"$schema": "./docs/harness/activities.schema.json"` so editors validate it from
+the new location. If the target still has `activities.schema.json` at the root,
+move it to `docs/harness/` and add that key instead of keeping both copies.
 
 Then fill `CONFIG` from the detected stack (see `SKILL.md` section 10). Do not leave
 the example npm commands if the project is not npm.

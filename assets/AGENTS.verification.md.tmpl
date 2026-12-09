@@ -3,26 +3,33 @@
   Replace the example commands with the detected stack. Keep the shape; delete
   rows the project does not need.
 
-  Placeholders: {{HARNESS_CMD}}, {{TEST_CMD}}, {{BUILD_CMD}}, {{DOCSGEN_CMD}},
-  {{STACK}}, {{PACKAGE_MANAGER}}.
+  Placeholders: {{HARNESS_CMD}}, {{BACKLOG_CMD}}, {{HISTORY_CMD}}, {{TASK_CMD}},
+  {{TEST_CMD}}, {{BUILD_CMD}}, {{DOCSGEN_CMD}}, {{STACK}}, {{PACKAGE_MANAGER}}.
 -->
 
 ## Verification — two stages, three steps
 
-The stage is read from `.harness/state.json`. It is one-way.
+The stage is read with `{{HARNESS_CMD}} --stage`. It is one-way.
 
 | Stage         | Command                    | What runs                                             |
 | ------------- | -------------------------- | ----------------------------------------------------- |
-| `planning`    | `{{HARNESS_CMD}} --planning` | planning docs, PlantUML sanity, backlog, docsgen config |
+| `planning`    | `{{HARNESS_CMD}} --planning` | startup budget, planning docs, PlantUML, backlog/views, docsgen config |
 | `development` | `{{HARNESS_CMD}} --fast`   | changed format/lint + structure                        |
 | `development` | `{{HARNESS_CMD}} --activity ACT-xx` | + affected type, targeted tests, docsgen, touches |
 | `development` | `{{HARNESS_CMD}} --story US-xxx` | all gates, production build, full tests, docsgen, approval |
 
 Development commands are **blocked** in planning, not silently skipped.
 
+### Backlog and history are CLI-only
+
+Never read `.harness/backlog.json` or `.harness/history.json`. Use
+`{{BACKLOG_CMD}} list|get` (one story at a time) and
+`{{HISTORY_CMD}} get|search`. `docs/harness/backlog.md` and `history.md` are
+generated; `render --check` fails when they drift.
+
 ### Story flow
 
-1. User picks a story → `- status: active` in `BACKLOG.md`.
+1. `{{BACKLOG_CMD}} list`, then `{{BACKLOG_CMD}} status US-xxx active`.
 2. Orchestrator derives activities (`dependsOn`, `touches`) → user approves the
    plan.
 3. `{{HARNESS_CMD}} --schedule` → batches.
@@ -30,7 +37,13 @@ Development commands are **blocked** in planning, not silently skipped.
    with `--claim`.
 5. Activity close → `--activity`; then mark done and reschedule.
 6. Story close → `--story`; exit `3` means "green, awaiting user approval".
-7. `--approve-story US-xxx --by <name>` → `--story` again → mark done.
+7. `--approve-story US-xxx --by <name>` → `--story` again, then
+   `{{BACKLOG_CMD}} save US-xxx` to archive it.
+
+### Tasks (work that is not a story)
+
+Chores, refactors, config, docs and spikes use `{{TASK_CMD}} add|start|done`:
+no activities, no approval, no history entry, but the same `--fast` gates.
 
 ### Hard rules
 
@@ -38,11 +51,11 @@ Development commands are **blocked** in planning, not silently skipped.
 - Never return to PLANNING. Edit `docs/planning/**` in place when a decision
   changes.
 - The whole backlog is never decomposed up front.
+- An ADR needs a trigger; no ADR per change.
 - Every activity's first task is its documentation task; the tests activity
   precedes the implementation activity.
 - A batch of N is executed with N agents in one message, never serially.
-- Only the user approves a story. `--story` refuses to pass without a recorded
-  approval.
-- Executors never write `activities.json`, `BACKLOG.md` or `progress/`.
+- Only the user approves a story: `backlog save` refuses without it.
+- Executors never write `.harness/**` or the generated views.
 
 Full matrix: `docs/harness/verification.md`. Workflow: `docs/harness/development.md`.

@@ -1,30 +1,52 @@
+<!--
+  adr-template.md.tmpl → docs/planning/adr/NNNN-title.md
+
+  An ADR records an ARCHITECTURE decision, not a change. Write one only when
+  the decision matches a trigger below. The gate checks the sections and the
+  Trigger line; it cannot check whether the decision was good.
+
+  Triggers (pick exactly one):
+    contract   public API, interface or protocol other code depends on
+    data-model schema, persisted shape, migration strategy
+    security   auth, credentials, permissions, trust boundary
+    dependency a library or service that is expensive to replace
+    deviation  contradicts or amends docs/planning/**
+    cost       reverting would take more than a day or touch several modules
+
+  Do NOT write an ADR for: renames, formatting, obvious choices, small fixes,
+  adding a test, or a local refactor with one obvious path.
+-->
+
 # NNNN — {{DECISION_TITLE}}
 
-- **Status:** proposed | accepted | rejected | superseded by NNNN
-- **Date:** {{YYYY-MM-DD}}
-- **Activity:** {{ACT_ID}} ({{STORY_ID}})
-- **Deciders:** {{NAMES}}
+- Trigger: {{TRIGGER}}
+- Status: proposed | accepted | rejected | superseded by NNNN
+- Date: {{YYYY-MM-DD}}
+- Story: {{STORY_ID}} (activity {{ACT_ID}})
+- Deciders: {{NAMES}}
 
 ## Context
 
 What is the situation? Which forces are in play (constraints, contracts, cost,
-time, team)? Describe the problem, not the solution.
+time, team)? Describe the problem, not the solution. Name the alternatives that
+were actually on the table.
 
 ## Decision
 
-What did we decide? State it in one or two sentences, then the details.
-
-## Alternatives considered
-
-| Alternative | Why not |
-| ----------- | ------- |
-| {{OPTION}}  | {{REASON}} |
+What did we decide? One or two sentences, then the details. Say what is now
+true that was not true before.
 
 ## Consequences
 
 - **Positive:** {{BENEFIT}}
 - **Negative:** {{COST}}
 - **Follow-up:** {{FOLLOW_UP}}
+
+## Alternatives
+
+| Alternative | Why not |
+| ----------- | ------- |
+| {{OPTION}}  | {{REASON}} |
 
 ## References
 

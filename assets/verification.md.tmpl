@@ -1,9 +1,9 @@
 <!--
   verification.md.tmpl → docs/harness/verification.md
 
-  Replace: {{HARNESS_CMD}}, {{TEST_CMD}}, {{BUILD_CMD}}, {{DOCSGEN_CMD}},
-  {{FORMAT_CMD}}, {{LINT_CMD}}, {{TYPE_CMD}}, {{TARGET_TEST_CMD}},
-  {{STACK}}, {{IGNORE_DIRS}}.
+  Replace: {{HARNESS_CMD}}, {{BACKLOG_CMD}}, {{HISTORY_CMD}}, {{TASK_CMD}},
+  {{TEST_CMD}}, {{BUILD_CMD}}, {{DOCSGEN_CMD}}, {{FORMAT_CMD}}, {{LINT_CMD}},
+  {{TYPE_CMD}}, {{TARGET_TEST_CMD}}, {{STACK}}, {{IGNORE_DIRS}}.
 -->
 
 # Verification
@@ -16,6 +16,11 @@
 ## 0. The stage decides what can run
 
 `.harness/state.json` holds the stage. It is one-way.
+
+`backlog.json` and `history.json` are the source of truth and are **read only
+through the CLI** (`backlog list|get`, `history get|search`), so a list never
+floods the context. `docs/harness/backlog.md` and `history.md` are generated from
+them; `... render --check` fails when they drift.
 
 | Stage         | Exists for                            | Cannot do                          |
 | ------------- | ------------------------------------- | ---------------------------------- |
@@ -35,8 +40,9 @@ batch.
 
 | Gate              | Proves                                                  |
 | ----------------- | ------------------------------------------------------- |
+| `startup-budget`  | `AGENTS.md` is under 16 KB (≈4k tokens)                 |
 | `planning-structure` | `docs/planning/{adr,c4,sequences}` exist             |
-| `backlog`         | `BACKLOG.md` parses; statuses valid; max 1 active      |
+| `backlog`         | `backlog.json`/`history.json`/`tasks.json` validate; ADR files match their links; generated views are current |
 | `planning-docs`   | foundation docs exist and are not placeholders         |
 | `puml`            | every diagram has balanced `@startuml`/`@enduml`       |
 | `docsgen-config`  | a documentation generator is configured                |
@@ -91,12 +97,19 @@ Exit codes:
 ## 4. The story boundary
 
 1. All activities of the story are `done`.
-2. The story is `- status: awaiting-approval` in `BACKLOG.md`.
+2. The story is `awaiting-approval` in the backlog:
+   `{{BACKLOG_CMD}} status US-xxx awaiting-approval`.
 3. `--story` runs the full gate. If it exits `3`, present the evidence and ask.
 4. On approval: `--approve-story US-xxx --by <name>`, then `--story` again.
-5. Mark `done`; archive to `progress/history.md`; clear `activities.json`.
+5. Archive with `{{BACKLOG_CMD}} save US-xxx --summary "..."`. That writes the
+   entry in `history.json`, removes the story from the backlog and clears its
+   activities. `done` is not a backlog status: closing without archiving is
+   rejected.
 
 An agent can never approve. There is no reviewer role to outsource it to.
+
+Ad-hoc work (`{{TASK_CMD}} add|start|done`) skips this boundary on purpose: a
+chore is not a product capability. It still runs `--fast` / `--changed`.
 
 ---
 
@@ -125,8 +138,10 @@ Rules:
 - In-code docblocks are the source of truth for what the code does.
 - The generator (`{{DOCSGEN_CMD}}`) produces the readable docs; output is build
   output.
-- A decision change writes an ADR and updates the affected planning doc or
-  diagram in the same activity.
+- `backlog.md` and `history.md` are generated from JSON, never edited by hand.
+- A decision change writes an ADR **only if a trigger applies**, and updates the
+  affected planning doc or diagram in the same activity. The gate checks the
+  sections, the `Trigger:` line and the story link.
 
 ---
 
@@ -145,6 +160,17 @@ Rules:
 ## 8. Acceptance for this harness
 
 - [ ] `--planning` is green on the foundation.
+- [ ] `--planning` fails when `backlog.md`/`history.md` drift from their JSON.
+- [ ] `--planning` fails when `AGENTS.md` exceeds 16 KB.
+- [ ] `backlog list` prints ids, statuses and titles only (no value/acceptance).
+- [ ] `backlog get US-001` prints one story, including its ADRs.
+- [ ] `backlog save` fails without `awaiting-approval` and without approval.
+- [ ] `backlog save` archives the story and removes it from the backlog.
+- [ ] `history get last` returns the newest entry; `history get 2` the newest two.
+- [ ] `history search "text"` matches case-insensitively.
+- [ ] `task add|start|done` never writes a history entry.
+- [ ] Linking an ADR with a mismatched `Trigger:` fails.
+- [ ] Reading `.harness/backlog.json` with the read tool is blocked.
 - [ ] `--activity` in planning exits non-zero with `[BLOCKED]`.
 - [ ] `--start-dev` without `--user-approved` fails.
 - [ ] `--schedule` prints parallel batches for independent activities.
@@ -154,4 +180,4 @@ Rules:
 - [ ] `--story` passes after `--approve-story`.
 - [ ] The plugin denies source edits in planning.
 - [ ] The plugin denies edits until the batch is fully claimed.
-- [ ] `node --test scripts/harness-lib.spec.mjs` is green in under 1 s.
+- [ ] `node --test .harness/scripts/harness-lib.spec.mjs` is green in under 1 s.

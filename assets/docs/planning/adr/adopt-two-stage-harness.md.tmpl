@@ -1,9 +1,10 @@
 # NNNN — Adopt the two-stage harness
 
-- **Status:** accepted
-- **Date:** {{YYYY-MM-DD}}
-- **Activity:** harness migration (pre-development)
-- **Deciders:** {{NAMES}}
+- Trigger: deviation
+- Status: accepted
+- Date: {{YYYY-MM-DD}}
+- Story: harness migration (pre-development)
+- Deciders: {{NAMES}}
 
 ## Context
 
@@ -23,7 +24,7 @@ The codebase already exists; the foundation has to be reconstructed.
 Adopt the two-stage harness:
 
 1. **PLANNING** produces `docs/planning/**`, the C4/sequence diagrams, the ADRs
-   and a coarse `BACKLOG.md`. No code, no tests.
+   and a coarse backlog (`.harness/backlog.json` through the CLI). No code, no tests.
 2. **DEVELOPMENT** derives activities from the selected story only, schedules
    them in parallel batches by `dependsOn` + `touches`, documents first
    (ADR + docstrings), applies TDD inside the story, and closes only with recorded
@@ -32,7 +33,7 @@ Adopt the two-stage harness:
 4. The `harness-guard` plugin enforces the planning lock, batch claims and write
    scope.
 
-## Alternatives considered
+## Alternatives
 
 | Alternative | Why not |
 | --- | --- |
@@ -51,7 +52,7 @@ Adopt the two-stage harness:
 
 ## Migration notes
 
-- `progress/history.md` is preserved; old activities are archived, not imported.
+- The history is preserved; old activities are archived, not imported.
 - Reconstructed planning documents are labelled with their reconstruction date.
 - In-flight work is finished under the old harness or re-planned as a story; it
   is never converted automatically.

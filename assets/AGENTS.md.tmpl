@@ -2,191 +2,182 @@
   AGENTS.md.tmpl — the entry point every agent reads first.
 
   Replace: {{PROJECT_NAME}}, {{STACK}}, {{PACKAGE_MANAGER}}, {{HARNESS_CMD}},
-  {{TEST_CMD}}, {{BUILD_CMD}}, {{DOCSGEN_CMD}}, {{SOURCE_DIR}}, {{DOCS_DIR}},
-  {{REPO_MAP_ROWS}}, {{STAGE}}.
+  {{BACKLOG_CMD}}, {{HISTORY_CMD}}, {{TASK_CMD}}, {{TEST_CMD}}, {{BUILD_CMD}},
+  {{DOCSGEN_CMD}}, {{SOURCE_DIR}}, {{DOCS_DIR}}, {{REPO_MAP_ROWS}}, {{STAGE}}.
 
-  Keep the order: stage, map, stack, hard rules, planning, development,
-  parallelism, approval, session close.
+  Budget: this file must stay under 16 KB (≈4k tokens). The `startup-budget`
+  gate fails above it. Detail belongs in docs/harness/ and docs/planning/, and
+  state is read through commands, never by loading the JSON.
 -->
 
 # AGENTS.md — {{PROJECT_NAME}}
 
-> Agent navigation map. Read only what you need (progressive disclosure).
+> Entry point. Read only what the task needs (progressive disclosure).
 > Two stages, one direction: **PLANNING → DEVELOPMENT**.
 
-## Before start
+## Start
 
 1. `{{HARNESS_CMD}} --stage` — prints the stage. Do not guess it.
-2. Run the current stage checks:
-   - `planning` → `{{HARNESS_CMD}} --planning`
-   - `development` → `{{HARNESS_CMD}} --fast`
-3. If anything is red, **STOP** and resolve the environment. A red environment
-   is not a starting point.
-4. Read `progress/current.md` and `BACKLOG.md`.
-5. In `development`, read `activities.json` and run `{{HARNESS_CMD}} --schedule`.
+2. Run the stage gate: `planning` → `{{HARNESS_CMD}} --planning`,
+   `development` → `{{HARNESS_CMD}} --fast`. Red means stop and fix it.
+3. In development also run `{{HARNESS_CMD}} --schedule` to see the next batch.
 
-## Repo map
+## State is read through commands, never from files
 
-| Path                                     | When read                          |
-| ---------------------------------------- | ---------------------------------- |
-| `BACKLOG.md`                             | always; user stories               |
-| `.harness/state.json`                    | always; the current stage          |
-| `docs/planning/overview.md`              | understand the product             |
-| `docs/planning/architecture.md`          | before any design decision         |
-| `docs/planning/stack.md`                 | technology choices                 |
-| `docs/planning/contracts.md`             | before touching an interface       |
-| `docs/planning/structure.md`             | before creating files/folders      |
-| `docs/planning/c4/*.puml`                | system context, containers         |
-| `docs/planning/sequences/*.puml`         | flows you are about to change      |
-| `docs/planning/adr/`                     | decisions already taken            |
-| `docs/harness/development.md`            | stage and story workflow           |
-| `docs/harness/verification.md`           | gates and commands                 |
-| `docs/harness/testing.md`                | before writing tests               |
-| `docs/harness/structure.md`              | where files live                   |
-| `docs/harness/git-tracking.md`           | tracked vs ignored                 |
-| `activities.json`                        | the selected story's plan          |
-| `progress/current.md`                    | live session state                 |
-| `progress/history.md`                    | past context                       |
-| `scripts/harness.mjs`                    | verification engine                |
-| `scripts/harness-lib.mjs`                | scheduling and backlog logic       |
-| `.opencode/agent/`                       | role definitions                   |
-| `.opencode/plugins/`                     | protocol enforcement               |
+`.harness/backlog.json` and `.harness/history.json` are the source of truth and
+**must never be read, edited or loaded**. Use the interfaces below; they print
+only what was asked for. `docs/harness/backlog.md` and `history.md` are
+generated views — never edit them either.
 
-{{REPO_MAP_ROWS}}
+| Need | Command |
+| --- | --- |
+| Stories available | `{{BACKLOG_CMD}} list` |
+| One story in detail | `{{BACKLOG_CMD}} get US-001` |
+| Create a story | `{{BACKLOG_CMD}} add --title "..." --value "..." [--acceptance "..."]` |
+| Change status | `{{BACKLOG_CMD}} status US-001 active` |
+| Link an ADR | `{{BACKLOG_CMD}} adr add US-001 docs/planning/adr/0001-x.md --trigger security` |
+| Close and archive | `{{BACKLOG_CMD}} save US-001 --summary "..."` |
+| Last history entries | `{{HISTORY_CMD}} get last` · `{{HISTORY_CMD}} get 2` |
+| Search history | `{{HISTORY_CMD}} search "text"` |
+| Free note, no story | `{{HISTORY_CMD}} note "text"` |
+| Ad-hoc work | `{{TASK_CMD}} add "..."` · `list` · `start/done WK-001` |
 
-All paths are relative to the repo root. No absolute paths, no `../`.
+Regenerate or verify the views with `... render [--check]`.
 
-## Stack
+## Stories vs tasks
 
-- **{{STACK}}**
-- Package manager: **{{PACKAGE_MANAGER}}**
-- Harness: `{{HARNESS_CMD}}`
-- Tests: `{{TEST_CMD}}`
-- Build: `{{BUILD_CMD}}`
-- Documentation generator: `{{DOCSGEN_CMD}}`
+- **Story** = a product capability the user asks for, with `value` and
+  `acceptance`. Gets activities, approval and a history entry.
+- **Task** = chore, refactor, config, docs, spike or small fix. No value, no
+  approval, no history. Still runs the gates: `--fast` / `--changed`.
+- Not everything is a story. If the work is not product behavior, make it a
+  task. If you are unsure, ask.
+
+## ADRs are only for architecture decisions
+
+Write an ADR only when the decision matches a trigger: `contract` (public API or
+interface), `data-model`, `security`, `dependency` (hard to replace),
+`deviation` (contradicts `docs/planning/**`) or `cost` (expensive to revert).
+Otherwise use a docstring or a comment. No ADRs for renames, formatting or
+obvious choices. Every ADR needs `Status`, `Context`, `Decision`,
+`Consequences`, `Alternatives` and a `Trigger:` line, and the gate checks it.
 
 ## Hard rules
 
 1. **The stage is exclusive and one-way.** PLANNING defines the foundation;
-   DEVELOPMENT builds it. You cannot return to PLANNING. Planning artifacts stay
-   editable in development.
-2. **PLANNING touches no code and no tests.** No source edits, no test files, no
-   build. The harness and the plugin block them.
-3. **One story at a time.** Pick it from `BACKLOG.md`, set it to `active`, and
-   derive activities for that story only.
-4. **Activities are derived, never pre-generated.** If the user has not selected
-   a story, there are no activities for it.
-5. **Every activity starts with `DOCUMENT`.** Decisions go to an ADR and the
-   affected planning doc/diagram; new public surface gets docstrings in the code.
-   No markdown feature docs at this stage.
-6. **TDD applies to the story, not the repository.** The tests activity precedes
-   the implementation activity. Do not demand a test for every line.
-7. **Parallel batches are mandatory.** If `--schedule` prints a batch of N
-   activities, launch N `task-executor` subagents in ONE message.
-8. **The user approves the story.** No agent can mark a story `done` on its own.
-9. **State files are orchestrator-only.** Executors never write
-   `activities.json`, `BACKLOG.md` or `progress/`.
-10. **Document in `progress/current.md` while working**, not after.
+   DEVELOPMENT builds it. You cannot return to PLANNING.
+2. **PLANNING touches no code and no tests.** The plugin blocks it.
+3. **Only the commands write state.** Never read or write `.harness/*.json`,
+   never edit `docs/harness/backlog.md` or `history.md`.
+4. **One story at a time.** Set it `active`, derive activities for it only.
+5. **Activities are derived just-in-time**, never pre-generated for the backlog.
+6. **Every activity starts with `DOCUMENT`**: docstrings in code, planning doc
+   or ADR when the trigger applies. No standalone markdown feature specs.
+7. **TDD is story-scoped.** The tests activity precedes implementation.
+8. **Parallel batches are mandatory.** A batch of N → N `task-executor`
+   subagents in ONE message.
+9. **The user approves.** No agent closes a story: only the user's approval plus
+   `{{BACKLOG_CMD}} save` archives it.
+10. **Executors never write state** (`activities.json`, `.harness/`).
+
+## Repo map
+
+| Path | When |
+| --- | --- |
+| `.harness/state.json` | via `--stage` only |
+| `docs/planning/overview.md` | understand the product |
+| `docs/planning/architecture.md` | before a design decision |
+| `docs/planning/stack.md` | technology choices |
+| `docs/planning/contracts.md` | before touching an interface |
+| `docs/planning/structure.md` | before creating files |
+| `docs/planning/adr/` | decisions already taken |
+| `docs/planning/c4/*.puml`, `sequences/*.puml` | context and flows |
+| `docs/harness/development.md` | story workflow |
+| `docs/harness/verification.md` | gates and exit codes |
+| `docs/harness/testing.md` | before writing tests |
+| `docs/harness/git-tracking.md` | tracked vs ignored |
+| `.harness/activities.json` | the selected story's plan |
+| `.harness/scripts/*` | the engine (read only when debugging it) |
+| `.opencode/agent/`, `.opencode/plugins/` | roles and enforcement |
+
+{{REPO_MAP_ROWS}}
+
+## Stack
+
+- **{{STACK}}** · package manager **{{PACKAGE_MANAGER}}**
+- Harness `{{HARNESS_CMD}}` · tests `{{TEST_CMD}}` · build `{{BUILD_CMD}}`
+- Documentation generator `{{DOCSGEN_CMD}}`
 
 ## PLANNING
 
-Allowed: `docs/planning/**`, `BACKLOG.md`, `AGENTS.md`, `.opencode/**`,
-`scripts/**`, `progress/**`, tooling manifests (`package.json`, lockfiles,
-formatter/linter config) and `.env.example`.
+Allowed: `docs/planning/**`, `.harness/backlog.json` **via commands**,
+`AGENTS.md`, `.opencode/**`, `.harness/scripts/**`, tooling manifests and
+`.env.example`.
 
-Produce or refine:
+Produce: `overview.md`, `architecture.md`, `stack.md` (with ADRs), `structure.md`,
+`contracts.md`, C4 diagrams, the key sequences, and the coarse stories in the
+backlog (via `{{BACKLOG_CMD}} add`).
 
-- `docs/planning/overview.md` — what the product is, for whom, and what is out.
-- `docs/planning/architecture.md` — C4 context/container narrative and layers.
-- `docs/planning/stack.md` — technologies and why; one ADR per real decision.
-- `docs/planning/structure.md` — where code will live.
-- `docs/planning/contracts.md` — contracts between applications/services.
-- `docs/planning/c4/context.puml`, `container.puml`, `component.puml`.
-- `docs/planning/sequences/*.puml` — the flows that matter.
-- `BACKLOG.md` — coarse user stories, in the user's words.
-
-Planning is done when `{{HARNESS_CMD}} --planning` is green **and** the user says
-so. Then, and only then:
+Planning ends when `--planning` is green **and** the user approves:
 
 ```bash
 {{HARNESS_CMD}} --start-dev --user-approved --by <name>
 ```
 
-Never run `--start-dev` on your own initiative. Ask first.
+Never run `--start-dev` on your own initiative.
 
 ## DEVELOPMENT
 
 ### 1. Select and plan the story
 
-1. Take the story the user picks; set `- status: active` in `BACKLOG.md`.
-2. Resolve its `open questions` with the user **before** decomposing.
-3. Write the activities in `activities.json`:
-   - `storyId` is the only link to the story.
-   - `dependsOn` is the real technical order (`[]` = independent).
-   - `touches` lists every path prefix the activity may write.
-   - The first task of every activity is its documentation task.
-4. Show the decomposition to the user. Wait for the OK. Nothing runs yet.
-5. `{{HARNESS_CMD}} --schedule` → batches.
+1. `{{BACKLOG_CMD}} list`, then `{{BACKLOG_CMD}} status US-xxx active`.
+2. Resolve its open questions with the user before decomposing.
+3. Write activities in `.harness/activities.json`: `storyId`, `dependsOn`,
+   `touches` (every path prefix it may write), and a documentation task first.
+4. Show the decomposition; wait for OK. Then `--schedule`.
 
 ### 2. Execute one batch
 
-1. Read the first batch. If it has N activities, launch N executors **in one
-   message**.
-2. Each executor claims first: `{{HARNESS_CMD}} --claim ACT-xx`.
-   The plugin blocks edits until the whole batch is claimed.
-3. Each executor runs its tasks in order: document, test, implement.
-4. When an executor returns, verify: `{{HARNESS_CMD}} --activity ACT-xx`.
-   Verification is serial, never while another executor is still editing.
-5. Mark the activity and its tasks `done`, then `--schedule` again.
+1. Launch one executor per activity of the batch, in ONE message.
+2. Each claims first: `--claim ACT-xx`. The plugin blocks edits until the batch
+   is fully claimed.
+3. Each executes document → test → implement inside its `touches`.
+4. Verify serially: `--activity ACT-xx`. Mark tasks and activity `done`, then
+   `--schedule` again.
 
 ### 3. Close the story
 
-1. All activities done. `{{HARNESS_CMD}} --story US-xxx`.
-2. If it exits `3`, the gates are green but the user has not approved.
-   Present the evidence (files, tests, docs output, ADRs) and ask.
-3. On approval: `{{HARNESS_CMD}} --approve-story US-xxx --by <name>`, then
-   `{{HARNESS_CMD}} --story US-xxx` again.
-4. Mark the story `done`, archive the evidence to `progress/history.md`, reset
-   `activities.json` for the next story.
+1. `{{HARNESS_CMD}} --story US-xxx`.
+2. Exit `3` means gates are green but approval is missing. Present the evidence
+   and ask.
+3. On approval: `--approve-story US-xxx --by <name>`, then `--story` again.
+4. Archive with `{{BACKLOG_CMD}} save US-xxx --summary "..."`. That writes the
+   history entry, removes the story from the backlog and clears its activities.
 
-## Verification commands
+## Verification
 
-| Command                                | Step     | Cost                       |
-| -------------------------------------- | -------- | -------------------------- |
-| `{{HARNESS_CMD}} --fast`               | iterate  | seconds                    |
-| `{{HARNESS_CMD}} --changed`            | iterate  | changed files + tests      |
-| `{{HARNESS_CMD}} --activity ACT-xx`    | close    | targeted + docsgen         |
-| `{{HARNESS_CMD}} --story US-xxx`       | close    | full + build + docsgen     |
-| `{{HARNESS_CMD}} --schedule`           | plan     | instant                    |
-| `{{HARNESS_CMD}} --explain`            | inspect  | instant                    |
+| Command | Step | Cost |
+| --- | --- | --- |
+| `--fast` | iterate | seconds |
+| `--changed` | iterate | changed + targeted tests |
+| `--activity ACT-xx` | close activity | targeted + docsgen |
+| `--story US-xxx` | close story | full + build + docsgen |
 
-Rules:
+Do not run `--story` after every edit. Do not edit while a gate runs. Exit `3` is
+the approval boundary, not a failure.
 
-- Do not run `--story` after every edit. It is the closing gate.
-- Do not edit while a gate runs.
-- A batch is closed only when every activity in it is verified.
-- A `3` exit from `--story` is not a failure; it is the user approval boundary.
+## Approval and session close
 
-## User approval protocol
-
-- **Story plan**: show the derived activities and their `touches`; wait for OK.
-- **Story close**: show the diff summary, the tests that prove the behavior,
-  the ADRs written and the generated docs; wait for the verdict.
-- If the user rejects, adjust and ask again. Never mark `done` in advance.
-- Record the approval with `--approve-story` and in `progress/history.md`.
-
-## Session close
-
-1. `{{HARNESS_CMD}} --story US-xxx` is green and approved.
-2. Story `done` in `BACKLOG.md`; `activities.json` cleared for the next story.
-3. Summary appended to `progress/history.md`; `current.md` reset.
-4. No temp files, debug prints or context-less TODOs.
-5. Ask the user which story to take next.
+- Story plan: show activities and `touches`; wait for OK.
+- Story close: show diff summary, tests, ADRs and generated docs; wait.
+- If rejected, adjust and ask again. Never archive in advance.
+- Session close: gates green, story archived, no debug prints or TODOs left.
+  Then ask which story or task comes next.
 
 ## Greeting
 
 ```text
 | > Hello, I am the main orchestrator for {{PROJECT_NAME}}.
-We are in the {{STAGE}} stage. There are X pending stories.
+We are in the {{STAGE}} stage. There are X open stories and Y ad-hoc tasks.
 What would you like to do today?
 ```

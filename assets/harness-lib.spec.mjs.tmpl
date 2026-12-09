@@ -1,8 +1,8 @@
 /**
  * harness-lib.spec.mjs — pure logic tests for the two-stage harness.
  *
- * Copy to `scripts/harness-lib.spec.mjs`. No dependencies; runs in <1 s:
- *   node --test scripts/harness-lib.spec.mjs
+ * Copy to `.harness/scripts/harness-lib.spec.mjs`. No dependencies; runs in <1 s:
+ *   node --test .harness/scripts/harness-lib.spec.mjs
  */
 
 import assert from "node:assert/strict";
@@ -14,35 +14,89 @@ import {
   currentBatch,
   describeMode,
   findStory,
+  latestEntries,
   modeForStep,
-  parseBacklog,
+  nextHistoryId,
+  nextStoryId,
+  nextWorkId,
   pathMatchesTouches,
   planBatches,
+  renderBacklogMd,
+  renderHistoryMd,
+  searchEntries,
   storyActivities,
   storyIsComplete,
+  storyToHistoryEntry,
   touchesOverlap,
   validateActivities,
+  validateAdrDocument,
+  validateBacklog,
+  validateHistory,
+  validateTasks,
 } from "./harness-lib.mjs";
 
-const BACKLOG = `# Backlog
+const STORIES = [
+  {
+    id: "US-001",
+    title: "Log in",
+    status: "active",
+    value: "access the product without asking support",
+    acceptance: [
+      "email and password authenticate a user",
+      "invalid credentials return a safe error",
+    ],
+    questions: ["password reset in this story?"],
+    adrs: [
+      {
+        id: "ADR-0001",
+        title: "Session tokens",
+        path: "docs/planning/adr/0001-session-tokens.md",
+        trigger: "security",
+      },
+    ],
+  },
+  {
+    id: "US-002",
+    title: "Export reports",
+    status: "pending",
+    value: "deliver reports without opening the system",
+    acceptance: ["export the current report"],
+    questions: [],
+    adrs: [],
+  },
+];
 
-## US-001 — Log in
-- status: active
-- value: access the product without asking support
-- acceptance:
-  - email and password authenticate a user
-  - invalid credentials return a safe error
-- open questions:
-  - password reset in this story?
+function backlog(overrides = {}) {
+  return {
+    project: "demo",
+    description: "demo",
+    stories: structuredClone(STORIES),
+    ...overrides,
+  };
+}
 
-## US-002 — Export reports
-- status: pending
-- value: deliver reports without opening the system
-- acceptance:
-  - export the current report
+const ADR_DOC = `# 0001 — Session tokens
 
-## Not a story
-- status: ignored
+- Trigger: security
+- Status: Accepted
+
+## Context
+
+Sessions must survive a reload without storing credentials in the browser. The
+product runs on one origin and has no third-party auth provider yet.
+
+## Decision
+
+Issue an httpOnly session cookie signed with a server-side key.
+
+## Consequences
+
+Every request validates the signature. Rotating the key logs everyone out.
+
+## Alternatives
+
+Local storage tokens were rejected: they expose the token to any script on the
+page and cannot be revoked server-side.
 `;
 
 function activities() {
@@ -86,59 +140,188 @@ function activities() {
   ];
 }
 
-test("parseBacklog reads id, title, status, value and bullets", () => {
-  const { stories, errors } = parseBacklog(BACKLOG);
-  assert.deepEqual(errors, []);
-  assert.equal(stories.length, 2);
-  const login = findStory(stories, "US-001");
-  assert.equal(login.title, "Log in");
-  assert.equal(login.status, "active");
-  assert.equal(login.value, "access the product without asking support");
-  assert.equal(login.acceptance.length, 2);
-  assert.equal(login.questions.length, 1);
-  assert.equal(activeStory(stories).id, "US-001");
+// ─── backlog.json ───────────────────────────────────────────────────────────
+
+test("validateBacklog accepts a coherent backlog", () => {
+  assert.deepEqual(validateBacklog(backlog()), []);
+  assert.equal(activeStory(backlog().stories).id, "US-001");
+  assert.equal(findStory(backlog().stories, "US-002").title, "Export reports");
 });
 
-test("parseBacklog reports missing and invalid statuses", () => {
-  const { errors } = parseBacklog(`## US-010 — No status\n- value: x\n`);
-  assert.equal(errors.length, 1);
-  assert.match(errors[0], /missing "- status:"/);
+test("validateBacklog rejects done, duplicate ids and two active stories", () => {
+  const data = backlog();
+  data.stories[0].status = "done";
+  data.stories.push({ ...structuredClone(data.stories[1]), id: "US-002" });
+  const errors = validateBacklog(data);
+  assert.ok(errors.some((error) => /invalid status "done"/.test(error)));
+  assert.ok(errors.some((error) => /duplicate id/.test(error)));
 
-  const invalid = parseBacklog(`## US-011 — Wrong\n- status: doing\n`);
-  assert.equal(invalid.errors.length, 1);
-  assert.match(invalid.errors[0], /invalid status/);
+  const twoActive = backlog();
+  twoActive.stories[1].status = "active";
+  assert.ok(
+    validateBacklog(twoActive).some((error) => /at most one/.test(error)),
+  );
 });
+
+test("validateBacklog requires an ADR trigger from the closed list", () => {
+  const data = backlog();
+  data.stories[0].adrs[0].trigger = "because-i-felt-like-it";
+  const errors = validateBacklog(data);
+  assert.ok(errors.some((error) => /trigger must be one of/.test(error)));
+});
+
+test("nextStoryId continues the sequence and never reuses archived ids", () => {
+  assert.equal(nextStoryId([]), "US-001");
+  assert.equal(nextStoryId(backlog().stories), "US-003");
+  assert.equal(nextStoryId([{ id: "US-010" }]), "US-011");
+  assert.equal(nextStoryId([], ["US-001", "US-007"]), "US-008");
+  assert.equal(nextStoryId([{ id: "US-002" }], ["US-009"]), "US-010");
+});
+
+test("validateAdrDocument enforces sections, trigger and substance", () => {
+  assert.deepEqual(validateAdrDocument("ADR-0001", ADR_DOC), []);
+  assert.ok(
+    validateAdrDocument("ADR-0001", ADR_DOC.replace("## Alternatives", "## Notes")).some(
+      (error) => /missing "Alternatives" section/.test(error),
+    ),
+  );
+  assert.ok(
+    validateAdrDocument("ADR-0001", ADR_DOC.replace("security", "vibes")).some((error) =>
+      /invalid Trigger/.test(error),
+    ),
+  );
+  assert.ok(
+    validateAdrDocument("ADR-0001", "# tiny").some((error) => /too short/.test(error)),
+  );
+});
+
+// ─── history.json ───────────────────────────────────────────────────────────
+
+test("validateHistory requires newest first and known types", () => {
+  const ordered = {
+    entries: [
+      { id: "H-0002", at: "2026-02-02T00:00:00Z", type: "story" },
+      { id: "H-0001", at: "2026-01-01T00:00:00Z", type: "note" },
+    ],
+  };
+  assert.deepEqual(validateHistory(ordered), []);
+
+  const reversed = { entries: [...ordered.entries].reverse() };
+  assert.ok(
+    validateHistory(reversed).some((error) => /newest first/.test(error)),
+  );
+
+  const badType = { entries: [{ id: "H-0001", at: "2026-01-01T00:00:00Z", type: "chore" }] };
+  assert.ok(validateHistory(badType).some((error) => /invalid type/.test(error)));
+});
+
+test("nextHistoryId and latestEntries keep the newest entry at index 0", () => {
+  const entries = [
+    { id: "H-0007", at: "2026-03-01T00:00:00Z" },
+    { id: "H-0006", at: "2026-02-01T00:00:00Z" },
+    { id: "H-0005", at: "2026-01-01T00:00:00Z" },
+  ];
+  assert.equal(nextHistoryId(entries), "H-0008");
+  assert.deepEqual(latestEntries(entries, 2).map((entry) => entry.id), ["H-0007", "H-0006"]);
+  assert.deepEqual(latestEntries(entries, 1).map((entry) => entry.id), ["H-0007"]);
+});
+
+test("searchEntries matches text case-insensitively and respects the limit", () => {
+  const entries = [
+    { id: "H-0002", type: "story", storyId: "US-001", title: "Login" },
+    { id: "H-0001", type: "note", title: "harness migration" },
+  ];
+  assert.deepEqual(searchEntries(entries, "LOGIN").map((entry) => entry.id), ["H-0002"]);
+  assert.deepEqual(searchEntries(entries, "harness").map((entry) => entry.id), ["H-0001"]);
+  assert.deepEqual(searchEntries(entries, "missing"), []);
+  assert.equal(searchEntries(entries, "h", 1).length, 1);
+});
+
+test("storyToHistoryEntry keeps value, acceptance and ADRs before removal", () => {
+  const story = backlog().stories[0];
+  const entry = storyToHistoryEntry(story, {
+    approvedBy: "jorge",
+    at: "2026-03-01T00:00:00Z",
+    summary: "shipped",
+    activities: ["ACT-01"],
+  });
+  assert.equal(entry.storyId, "US-001");
+  assert.equal(entry.value, story.value);
+  assert.equal(entry.acceptance.length, 2);
+  assert.deepEqual(entry.adrs, story.adrs);
+  assert.equal(entry.approvedBy, "jorge");
+  assert.equal(entry.activities[0], "ACT-01");
+});
+
+// ─── tasks.json ─────────────────────────────────────────────────────────────
+
+test("validateTasks and nextWorkId cover ad-hoc work", () => {
+  const store = {
+    tasks: [{ id: "WK-001", title: "Bump linter", status: "in_progress" }],
+  };
+  assert.deepEqual(validateTasks(store), []);
+  assert.equal(nextWorkId(store.tasks), "WK-002");
+  assert.ok(
+    validateTasks({ tasks: [{ id: "WK-001", title: "x", status: "done" }] }).length === 0,
+  );
+  assert.ok(
+    validateTasks({ tasks: [{ id: "WK-001", title: "x", status: "shipped" }] }).some(
+      (error) => /invalid status/.test(error),
+    ),
+  );
+});
+
+// ─── rendered views ─────────────────────────────────────────────────────────
+
+test("renderBacklogMd is deterministic and links ADRs from docs/harness", () => {
+  const first = renderBacklogMd(backlog());
+  assert.equal(first, renderBacklogMd(backlog()));
+  assert.match(first, /### US-001 — Log in/);
+  assert.match(first, /\(\.\.\/planning\/adr\/0001-session-tokens\.md\) \(security\)/);
+  assert.match(renderBacklogMd({ stories: [] }), /_No open stories\._/);
+  assert.equal(renderBacklogMd({ stories: [] }).includes("US-001"), false);
+});
+
+test("renderHistoryMd lists entries in the order stored (newest first)", () => {
+  const md = renderHistoryMd({
+    entries: [
+      { id: "H-0002", at: "2026-02-01T00:00:00Z", type: "story", storyId: "US-001", title: "Log in" },
+      { id: "H-0001", at: "2026-01-01T00:00:00Z", type: "note", title: "kickoff" },
+    ],
+  });
+  assert.ok(md.indexOf("H-0002") < md.indexOf("H-0001"));
+  assert.match(md, /## H-0002 — US-001 Log in/);
+  assert.match(renderHistoryMd({ entries: [] }), /_No entries yet\._/);
+});
+
+// ─── activities and scheduling ──────────────────────────────────────────────
 
 test("validateActivities accepts a coherent plan", () => {
-  const { stories } = parseBacklog(BACKLOG);
-  assert.deepEqual(validateActivities(activities(), stories), []);
+  assert.deepEqual(validateActivities(activities(), backlog().stories), []);
 });
 
 test("validateActivities rejects a missing storyId and unknown story", () => {
-  const { stories } = parseBacklog(BACKLOG);
   const plan = activities();
   delete plan[0].storyId;
   plan[1].storyId = "US-999";
-  const errors = validateActivities(plan, stories);
+  const errors = validateActivities(plan, backlog().stories);
   assert.ok(errors.some((error) => /missing required field "storyId"/.test(error)));
   assert.ok(errors.some((error) => /US-999/.test(error)));
 });
 
 test("validateActivities rejects dependency cycles and self-dependency", () => {
-  const { stories } = parseBacklog(BACKLOG);
   const plan = activities();
   plan[0].dependsOn = ["ACT-04"];
   plan[3].dependsOn = ["ACT-01"];
-  const errors = validateActivities(plan, stories);
+  const errors = validateActivities(plan, backlog().stories);
   assert.ok(errors.some((error) => /dependency cycle/.test(error)));
 });
 
 test("validateActivities requires at least one task and touches", () => {
-  const { stories } = parseBacklog(BACKLOG);
   const plan = activities();
   plan[0].tasks = [];
   plan[0].touches = [];
-  const errors = validateActivities(plan, stories);
+  const errors = validateActivities(plan, backlog().stories);
   assert.ok(errors.some((error) => /at least one task/.test(error)));
   assert.ok(errors.some((error) => /"touches" is required/.test(error)));
 });

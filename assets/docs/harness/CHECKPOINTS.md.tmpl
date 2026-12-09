@@ -1,8 +1,8 @@
 <!--
   CHECKPOINTS.md.tmpl → docs/harness/CHECKPOINTS.md
 
-  Replace: {{HARNESS_CMD}}, {{TEST_CMD}}, {{SOURCE_DIR}}, {{DOCS_DIR}},
-  {{DOCSGEN_CMD}}.
+  Replace: {{HARNESS_CMD}}, {{BACKLOG_CMD}}, {{HISTORY_CMD}}, {{TEST_CMD}},
+  {{SOURCE_DIR}}, {{DOCS_DIR}}, {{DOCSGEN_CMD}}.
 -->
 
 # CHECKPOINTS — Final State Evaluation
@@ -19,12 +19,14 @@
 
 ## C2 — The work registry is honest
 
-- [ ] `BACKLOG.md` parses; statuses are valid.
-- [ ] At most one story is `active` and one is `awaiting-approval`.
+- [ ] `backlog.json` validates: statuses valid, at most one `active`, no `done`.
+- [ ] The backlog was inspected with `{{BACKLOG_CMD}} list`, not by opening JSON.
 - [ ] Every activity has a `storyId` that exists in the backlog.
 - [ ] `dependsOn` has no cycles and no cross-story edges.
 - [ ] Every activity has `touches` and at least one task.
 - [ ] No activity exists for a story that was never selected.
+- [ ] `docs/harness/backlog.md` and `history.md` match their JSON (`render --check`).
+- [ ] `AGENTS.md` is under 16 KB.
 
 ## C3 — Execution respected the protocol
 
@@ -39,7 +41,9 @@
 - [ ] Every exported symbol has a docstring.
 - [ ] The documentation generator runs: `{{DOCSGEN_CMD}}`.
 - [ ] Generated output is not edited or committed.
-- [ ] Every decision taken has an ADR, indexed and numbered.
+- [ ] Every ADR answers a real trigger and has `Trigger:`, `Status`, `Context`,
+      `Decision`, `Consequences` and `Alternatives`.
+- [ ] No ADR exists for a rename, formatting or an obvious choice.
 - [ ] `docs/planning/architecture.md` and the C4/sequence diagrams match reality.
 - [ ] `docs/planning/contracts.md` matches the contract tests.
 
@@ -50,13 +54,15 @@
 - [ ] `{{TEST_CMD}}` ran the tests it claims to run.
 - [ ] The production build succeeds.
 - [ ] No gate was skipped silently; skipped gates printed `[SKIP]`.
-- [ ] `node --test scripts/harness-lib.spec.mjs` is green.
+- [ ] `node --test .harness/scripts/harness-lib.spec.mjs` is green.
 
 ## C6 — Closure is real
 
-- [ ] The story is `done` only with a recorded user approval.
-- [ ] `progress/history.md` has the story entry with the approval.
+- [ ] The story left the backlog only through `{{BACKLOG_CMD}} save`.
+- [ ] `history.json` has the entry with the approval and the ADR links.
+- [ ] `history get last` shows it as the newest entry.
 - [ ] `activities.json` is cleared or holds the next story's plan.
+- [ ] Ad-hoc work was not archived as if it were a story.
 - [ ] No secrets, credentials, generated output or session state are tracked.
 - [ ] No suspicious untracked files.
 

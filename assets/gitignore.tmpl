@@ -1,9 +1,11 @@
 # STACK: generic .gitignore template.
 # Copy to .gitignore and add project-local paths.
 #
-# Tracked: BACKLOG.md, .harness/state.json, docs/planning/**, progress/history.md.
-# Local: activities.json, the computed schedule, claims, approvals,
-# progress/current.md, generated docs and secrets.
+# Tracked: .harness/{state,backlog,history}.json, .harness/*.schema.json,
+# .harness/scripts/**, docs/planning/**, docs/harness/** (including the
+# generated backlog.md and history.md).
+# Local: activities.json, tasks.json, the computed schedule, claims, approvals,
+# generated API docs and secrets.
 
 # Dependencies
 node_modules/
@@ -60,11 +62,15 @@ _build/
 .DS_Store
 Thumbs.db
 
-# Harness session state (local only)
-/activities.json
-/progress/current.md
+# Harness state
+# The JSON below is the source of truth and the scripts are code: both are
+# tracked. Local execution state stays out of git.
 /.harness/*
 !/.harness/state.json
+!/.harness/backlog.json
+!/.harness/history.json
+!/.harness/*.schema.json
+!/.harness/scripts/
 
 # Secrets — never commit
 .env

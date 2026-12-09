@@ -21,25 +21,23 @@
 
 | Path                          | Holds                                              |
 | ----------------------------- | -------------------------------------------------- |
-| `AGENTS.md`                   | Entry point and contract                           |
-| `BACKLOG.md`                  | User stories                                       |
-| `activities.json`             | Activities of the active story (local)             |
+| `AGENTS.md`                   | Entry point and contract (≤16 KB)                   |
+| `.harness/backlog.json`       | Open stories (tracked, CLI-only reads)             |
+| `.harness/history.json`       | Closed stories and notes, newest first (tracked)   |
+| `.harness/tasks.json`         | Ad-hoc work (local)                                |
+| `.harness/activities.json`    | Activities of the active story (local)             |
 | `.harness/state.json`         | Stage (tracked)                                    |
+| `.harness/*.schema.json`      | JSON contracts (tracked)                           |
+| `.harness/scripts/`           | `harness.mjs`, `harness-lib.mjs`, spec, bootstrap, CLIs |
 | `.harness/schedule.json`      | Computed batches (local)                           |
-| `.harness/claims/`            | Active executor claims (local)                     |
+| `.harness/claims/`            | Active executor/work claims (local)                |
 | `.harness/approvals.json`     | Recorded user approvals (local)                    |
 | `.opencode/agent/`            | Orchestrator and executor roles                    |
 | `.opencode/plugins/`          | `harness-guard.js` protocol enforcement             |
 | `docs/planning/`              | Foundation: overview, architecture, stack, C4, ADR |
 | `docs/harness/`               | How verification works                             |
-| `docs/harness/activities.schema.json` | JSON Schema for `activities.json`         |
-| `scripts/harness.mjs`         | Engine                                             |
-| `scripts/harness-lib.mjs`     | Pure scheduling/backlog logic                      |
-| `scripts/harness-lib.spec.mjs`| Engine logic tests                                 |
-| `scripts/build_harness.mjs`   | Bootstrap of local state                           |
-| `progress/current.md`         | Live session (local)                               |
-| `progress/history.md`         | Durable record (tracked)                           |
-| `progress/explore/`           | Research notes                                     |
+| `docs/harness/backlog.md`     | Generated backlog view (tracked)                   |
+| `docs/harness/history.md`     | Generated history view (tracked)                   |
 | `{{GENERATED_DOCS}}`          | Generated documentation site (build output)        |
 
 `{{SOURCE_DIR}}` is product code, documented in `docs/planning/structure.md`.
@@ -49,13 +47,16 @@
 ## 2. Dependency direction
 
 ```text
-BACKLOG.md  ->  activities.json  ->  schedule  ->  executors  ->  gates
+backlog.json -> activities.json -> schedule -> executors -> gates
+                       |
+                  history.json  <-  backlog save
 ```
 
-- `BACKLOG.md` is user-owned.
+- `backlog.json` is user-owned and only changed through `backlog` commands.
 - `activities.json` is derived from one story and is orchestrator-owned.
 - The schedule is computed, never hand written.
 - Executors only write inside their `touches`.
+- `backlog save` is the only path from backlog to history.
 - Gates prove the result.
 
 ---
@@ -64,12 +65,12 @@ BACKLOG.md  ->  activities.json  ->  schedule  ->  executors  ->  gates
 
 | File kind                | Home                    | Rule                                      |
 | ------------------------ | ----------------------- | ----------------------------------------- |
-| Harness command          | `scripts/harness.mjs`   | Add the flag to `printHelp` and the tests |
-| Pure logic               | `scripts/harness-lib.mjs` | Unit test in the spec file first        |
+| Harness command          | `.harness/scripts/harness.mjs` | Add the subcommand to `printHelp` and the tests |
+| Pure logic               | `.harness/scripts/harness-lib.mjs` | Unit test in the spec file first    |
 | Orchestrator behaviour   | `.opencode/agent/main-orchestrator.md` | Keep state ownership rules        |
 | Executor behaviour       | `.opencode/agent/task-executor.md` | Keep the document/test/implement loop |
-| Planning artifact        | `docs/planning/`        | Update `BACKLOG.md`? No: stories only      |
-| Decision                 | `docs/planning/adr/`    | One decision, indexed                     |
+| Planning artifact        | `docs/planning/`        | Stories live in the backlog, not here      |
+| Decision                 | `docs/planning/adr/`    | One decision, indexed, with a trigger      |
 
 If a file does not fit, the structure is wrong, not the folder.
 
@@ -77,12 +78,14 @@ If a file does not fit, the structure is wrong, not the folder.
 
 ## 4. Forbidden
 
+- Reading `backlog.json` or `history.json` instead of using a command.
+- Hand-editing `docs/harness/backlog.md` or `history.md`; regenerate them.
 - A hand-written feature spec next to the code (docstrings are the source).
-- Generated docs edited by hand or committed.
+- An ADR without a trigger, or one per change.
 - State files written by an executor.
 - A second harness entry point.
 - A batch executed serially.
-- A story closed without recorded approval.
+- A story closed without `backlog save` and recorded approval.
 
 ---
 
@@ -91,4 +94,4 @@ If a file does not fit, the structure is wrong, not the folder.
 - [ ] The file lives in its documented home.
 - [ ] The engine change has a unit test.
 - [ ] The docs that describe the tree are still true.
-- [ ] `node --test scripts/harness-lib.spec.mjs` is green.
+- [ ] `node --test .harness/scripts/harness-lib.spec.mjs` is green.

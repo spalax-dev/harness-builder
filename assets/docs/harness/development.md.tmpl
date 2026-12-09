@@ -1,13 +1,14 @@
 <!--
   development.md.tmpl → docs/harness/development.md
 
-  Replace: {{HARNESS_CMD}}, {{TEST_CMD}}, {{BUILD_CMD}}, {{DOCSGEN_CMD}}.
+  Replace: {{HARNESS_CMD}}, {{BACKLOG_CMD}}, {{HISTORY_CMD}}, {{TASK_CMD}},
+  {{TEST_CMD}}, {{BUILD_CMD}}, {{DOCSGEN_CMD}}.
 -->
 
 # Development Workflow
 
 > Two exclusive stages, one direction: PLANNING → DEVELOPMENT.
-> Inside development, work moves story by story.
+> Inside development, work moves story by story. Not everything is a story.
 
 ---
 
@@ -24,7 +25,12 @@ Produce:
 5. `docs/planning/contracts.md` — contracts between applications.
 6. `docs/planning/c4/*.puml` — context, container, component.
 7. `docs/planning/sequences/*.puml` — the flows that matter.
-8. `BACKLOG.md` — coarse user stories in the user's words.
+8. Coarse user stories, added through the CLI:
+
+```bash
+{{BACKLOG_CMD}} add --title "Log in" --value "access the product" \
+  --acceptance "email and password work" --question "reset here?"
+```
 
 Rules:
 
@@ -32,7 +38,8 @@ Rules:
 - Do not pre-decompose the backlog. Activities appear only for the story the
   user selects.
 - Ask for decisions; do not invent the product.
-- A story may be vague. Ambiguity belongs in `open questions`.
+- A story may be vague. Ambiguity belongs in `questions`.
+- An ADR only when a trigger applies (see section 4).
 
 Done when `{{HARNESS_CMD}} --planning` is green **and** the user approves:
 
@@ -48,10 +55,13 @@ This is one-way. There is no `--plan`.
 
 ### 2.1 Select the story
 
-1. The user picks a story.
-2. Set exactly one `- status: active` in `BACKLOG.md`.
-3. Resolve `open questions` with the user before decomposing.
-4. Derive activities for **that story only**.
+1. `{{BACKLOG_CMD}} list` — ids, statuses and titles only.
+2. `{{BACKLOG_CMD}} get US-xxx` — only for the story you are about to plan.
+3. `{{BACKLOG_CMD}} status US-xxx active`.
+4. Resolve its open questions with the user before decomposing.
+5. Derive activities for **that story only**.
+
+Never open `.harness/backlog.json`. If you need a detail, `get` it.
 
 ### 2.2 Decompose into activities
 
@@ -93,31 +103,66 @@ The harness builds batches from `dependsOn` and `touches`:
 Each executor, inside its `touches`:
 
 ```text
-1. DOCUMENT   decision -> ADR + planning doc/diagram
+1. DOCUMENT   decision -> ADR (only if a trigger applies) + planning doc
               public surface -> docstrings in the code
 2. TEST       tests for this activity; confirm RED
 3. IMPLEMENT  minimal code; confirm GREEN
 4. VERIFY     {{HARNESS_CMD}} --activity ACT-xx
 ```
 
-The documentation step is not "write a markdown feature doc". It is:
-
-- the decision record, when the activity decides something;
-- the docstrings, always;
-- the planning documents and diagrams, when the decision changes them.
-
 ### 2.5 Close the story
 
 1. Every activity `done`.
-2. Story `- status: awaiting-approval`.
+2. `{{BACKLOG_CMD}} status US-xxx awaiting-approval`.
 3. `{{HARNESS_CMD}} --story US-xxx`.
 4. Exit `3` → present evidence → ask the user.
 5. `--approve-story US-xxx --by <name>` → `--story` again.
-6. Mark `done`, archive to `progress/history.md`, clear `activities.json`.
+6. Archive:
+
+```bash
+{{BACKLOG_CMD}} save US-xxx --summary "what shipped"
+```
+
+That writes the history entry (with its ADR links), removes the story from the
+backlog and clears its activities. `done` is not a backlog status.
 
 ---
 
-## 3. Why this order
+## 3. Work that is not a story
+
+A chore, refactor, config change, spike or small fix is a **task**, not a story:
+
+```bash
+{{TASK_CMD}} add "Bump the linter" --touches tooling/
+{{TASK_CMD}} start WK-001
+{{TASK_CMD}} done WK-001
+```
+
+- No activities, no approval, no history entry.
+- `task start --touches` locks the write scope through the plugin.
+- Gates still apply: `--fast` and `--changed`.
+- A task that produces an architecture decision still writes an ADR; if it grows
+  into product behavior, it becomes a story.
+
+Free notes that are neither: `{{HISTORY_CMD}} note "..."`.
+
+---
+
+## 4. ADRs are only for architecture decisions
+
+Write one only if the decision matches exactly one trigger: `contract`,
+`data-model`, `security`, `dependency`, `deviation`, `cost`. No ADR for renames,
+formatting, obvious choices, small fixes or a local refactor with one obvious
+path.
+
+The file needs `Trigger:`, `Status`, `Context`, `Decision`, `Consequences` and
+`Alternatives`; link it with
+`{{BACKLOG_CMD}} adr add US-xxx docs/planning/adr/NNNN-x.md --trigger <kind>`.
+The gate rejects a mismatch between the file and the backlog.
+
+---
+
+## 5. Why this order
 
 | Choice                        | Reason                                                     |
 | ----------------------------- | ---------------------------------------------------------- |
@@ -128,22 +173,14 @@ The documentation step is not "write a markdown feature doc". It is:
 | Tests before implementation   | The test defines "done" for that activity                  |
 | Parallel independent layers   | Data model and UI shell do not need each other             |
 | User approves the story       | A human verdict beats an agent reviewing itself            |
+| Tasks for chores              | Not every change deserves a story, a plan and an approval  |
 
 ---
 
-## 4. Exceptions
-
-- **Bug fixes** may start with the failing regression test, then document the
-  cause, then fix.
-- **Refactors** may already have docs and tests; update only what went stale.
-- **Spikes** live in `progress/explore/`; they become a story only when they
-  produce a decision.
-
----
-
-## 5. Declaring done
+## 6. Declaring done
 
 - The activity is green with `--activity` and stayed inside `touches`.
 - The story is green with `--story` and approved by the user.
+- The story was archived with `{{BACKLOG_CMD}} save`; `history get last` shows it.
 - The docs and ADRs describe the current behavior.
-- `progress/current.md` tells the next agent where things stand.
+- `{{HARNESS_CMD}} --stage` tells the next agent where things stand.

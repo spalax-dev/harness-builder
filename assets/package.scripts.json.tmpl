@@ -1,15 +1,18 @@
 {
-  "_comment": "Merge these scripts into package.json. `harness` is stage-aware. Do not add a CI alias that skips tests; do not add --no-cache until a cache exists.",
+  "_comment": "Merge these scripts into package.json. `harness` is stage-aware. The backlog/history/task wrappers keep state out of the agent's context. Do not add a CI alias that skips tests; do not add --no-cache until a cache exists.",
   "scripts": {
-    "harness": "node scripts/harness.mjs",
-    "harness:stage": "node scripts/harness.mjs --stage",
-    "harness:planning": "node scripts/harness.mjs --planning",
-    "harness:start-dev": "node scripts/harness.mjs --start-dev",
-    "harness:schedule": "node scripts/harness.mjs --schedule",
-    "harness:fast": "node scripts/harness.mjs --fast",
-    "harness:changed": "node scripts/harness.mjs --changed",
-    "harness:explain": "node scripts/harness.mjs --explain",
-    "build:harness": "node scripts/build_harness.mjs",
-    "test:harness": "node --test scripts/harness-lib.spec.mjs"
+    "harness": "node .harness/scripts/harness.mjs",
+    "harness:stage": "node .harness/scripts/harness.mjs --stage",
+    "harness:planning": "node .harness/scripts/harness.mjs --planning",
+    "harness:start-dev": "node .harness/scripts/harness.mjs --start-dev",
+    "harness:schedule": "node .harness/scripts/harness.mjs --schedule",
+    "harness:fast": "node .harness/scripts/harness.mjs --fast",
+    "harness:changed": "node .harness/scripts/harness.mjs --changed",
+    "harness:explain": "node .harness/scripts/harness.mjs --explain",
+    "backlog": "node .harness/scripts/backlog.mjs",
+    "history": "node .harness/scripts/history.mjs",
+    "task": "node .harness/scripts/task.mjs",
+    "build:harness": "node .harness/scripts/build_harness.mjs",
+    "test:harness": "node --test .harness/scripts/harness-lib.spec.mjs"
   }
 }

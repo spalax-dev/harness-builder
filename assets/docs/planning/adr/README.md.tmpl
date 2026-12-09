@@ -1,29 +1,50 @@
 <!--
   adr/README.md.tmpl → docs/planning/adr/README.md
 
-  The ADR index. One file per decision. The harness checks numbering and
-  membership; it cannot check whether the decision was good.
+  The ADR index. One file per architecture decision. The harness checks
+  numbering, sections, the Trigger line and the story link; it cannot check
+  whether the decision was good.
 -->
 
 # Architecture Decision Records
 
-> Every decision that changes the foundation, a contract or a flow gets one
-> numbered file here. The index is the source of truth.
+> An ADR records a decision that is expensive to undo. Not every change
+> deserves one: a decision log full of trivia hides the decisions that matter.
+
+## When an ADR is required
+
+Exactly one trigger must apply:
+
+| Trigger | Scope |
+| --- | --- |
+| `contract` | public API, interface or protocol other code depends on |
+| `data-model` | schema, persisted shape, migration strategy |
+| `security` | auth, credentials, permissions, trust boundary |
+| `dependency` | a library or service expensive to replace |
+| `deviation` | contradicts or amends `docs/planning/**` |
+| `cost` | reverting takes more than a day or touches several modules |
+
+If none applies, use a docstring or a comment. **No ADR** for renames,
+formatting, obvious choices, small fixes, adding a test or a local refactor
+with one obvious path.
 
 ## Rules
 
 1. One decision per file: `NNNN-kebab-title.md`, zero-padded and sequential.
 2. `0001` records that ADRs exist; never renumber it.
-3. A superseded ADR stays in place with `status: superseded by NNNN`.
+3. A superseded ADR stays in place with `Status: superseded by NNNN`.
 4. The file is written in the activity that takes the decision, in its
-   `DOCUMENT` step.
-5. Add the row to the index in the same change.
+   `DOCUMENT` step, and linked with
+   `backlog adr add US-xxx docs/planning/adr/NNNN-title.md --trigger <kind>`.
+5. The `Trigger:` line in the file must match the trigger recorded in the
+   backlog; the gate rejects a mismatch.
+6. Add the row to the index in the same change.
 
 ## Index
 
-| ADR  | Title                          | Status   | Date       |
-| ---- | ------------------------------ | -------- | ---------- |
-| 0001 | Record architecture decisions  | accepted | {{DATE}}   |
+| ADR  | Title                          | Trigger  | Status   | Date       |
+| ---- | ------------------------------ | -------- | -------- | ---------- |
+| 0001 | Record architecture decisions  | deviation | accepted | {{DATE}}   |
 
 ## Template
 

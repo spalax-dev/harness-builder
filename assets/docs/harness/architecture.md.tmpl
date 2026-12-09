@@ -15,15 +15,21 @@
 
 ---
 
-## 1. Two layers
+## 1. Layers
 
 | Layer        | Owns                                                    | Lives in |
 | ------------ | ------------------------------------------------------- | -------- |
-| User stories | What the user wants, in the user's words                 | `BACKLOG.md` |
-| Execution    | Activities and tasks for the **selected** story          | `activities.json` |
+| Product      | What the user wants, in the user's words                 | `.harness/backlog.json` |
+| Ad-hoc work  | Chores, refactors, spikes, small fixes                   | `.harness/tasks.json` |
+| Execution    | Activities and tasks for the **selected** story          | `.harness/activities.json` |
+| Memory       | Closed stories, approvals, ADR links, newest first       | `.harness/history.json` |
 
 Stories do not contain activities. Activities carry `storyId`; that is the only
-relationship. A story selected today produces activities today.
+relationship. A story selected today produces activities today. Closing a story
+moves it from the backlog to the history; it is never in both.
+
+The agent never reads those JSON files directly. `backlog`, `history` and `task`
+subcommands print only the requested slice, so the context stays small.
 
 ## 2. Stages
 
@@ -46,42 +52,51 @@ relationship. A story selected today produces activities today.
 
 | File                          | Role                                              | Tracked |
 | ----------------------------- | ------------------------------------------------- | ------- |
-| `BACKLOG.md`                  | User stories                                      | yes     |
-| `activities.json`             | Activities of the active story                    | no      |
+| `.harness/backlog.json`       | Open stories                                      | yes     |
+| `.harness/history.json`       | Closed stories, notes, stage transitions          | yes     |
+| `.harness/tasks.json`         | Ad-hoc work (local, never archived)               | no      |
+| `.harness/activities.json`    | Activities of the selected story                  | no      |
 | `.harness/state.json`         | Stage                                             | yes     |
+| `.harness/*.schema.json`      | JSON contracts                                    | yes     |
+| `.harness/scripts/*`          | Engine, lib, spec, bootstrap and three CLIs       | yes     |
 | `.harness/schedule.json`      | Computed batches                                  | no      |
-| `.harness/claims/*.json`      | Active executor claims                            | no      |
+| `.harness/claims/*.json`      | Active executor or work claims                    | no      |
 | `.harness/approvals.json`     | Recorded user approvals                           | no      |
-| `progress/current.md`         | Live session                                      | no      |
-| `progress/history.md`         | Durable record                                    | yes     |
+| `docs/harness/backlog.md`     | Generated view of the backlog                     | yes     |
+| `docs/harness/history.md`     | Generated view of the history (newest first)      | yes     |
 
 ## 4. Engine
 
-`scripts/harness.mjs`:
+`.harness/scripts/harness.mjs`:
 
 - reads the stage;
 - selects the gate set;
 - runs independent gates with async `spawn` + `Promise.all`;
 - computes batches from `dependsOn` + `touches`;
-- validates the backlog and the activity plan;
+- validates backlog, history, tasks and the activity plan;
 - enforces the touches boundary with `git status`;
 - refuses to pass a story without recorded approval.
 
-`scripts/harness-lib.mjs` holds the pure logic: backlog parsing, plan
-validation, scheduling, claim checks, mode resolution. It is covered by
-`node --test scripts/harness-lib.spec.mjs`.
+`.harness/scripts/harness-lib.mjs` holds the pure logic: backlog/history/task
+validation, ADR rules, markdown rendering, scheduling, claim checks and mode
+resolution. It is covered by
+`node --test .harness/scripts/harness-lib.spec.mjs`.
+
+`backlog.mjs`, `history.mjs` and `task.mjs` are thin wrappers over the same
+engine; they exist so the interface reads naturally and nobody is tempted to
+open the JSON.
 
 ## 5. Plugin
 
 `.opencode/plugins/harness-guard.js` is the mechanical guard:
 
 1. In `planning`, source and test edits are rejected.
-2. During a batch, `activities.json`, `BACKLOG.md`, `progress/` and `.harness/`
-   are read-only.
+2. During a batch, `.harness/` and the generated views are read-only.
 3. An executor can only write inside the union of the claimed activities'
    `touches`.
 4. Edits are blocked until every activity in the batch is claimed, which is what
    forces parallel execution.
+5. `backlog.json` and `history.json` cannot be opened with the read tool.
 
 The plugin does not replace the harness. It guards the protocol; the harness
 proves the work.
@@ -105,5 +120,7 @@ Workflow: `docs/harness/development.md`.
 - A gate exists only if a failure catches a bug the other gates miss.
 - The fast path must be the easy path: `--fast` for editing, `--activity` and
   `--story` for closing.
+- Reading state is a request, not a dump: `list` for ids, `get` for one item.
+- An ADR is a decision, not a changelog entry.
 - A false green is worse than a false red. A missing gate says `[SKIP]`; it
   never pretends to have run.

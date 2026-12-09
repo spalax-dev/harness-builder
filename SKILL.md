@@ -2,14 +2,16 @@
 name: harness-builder
 description: >-
   Build, redesign or upgrade a two-stage repository harness: PLANNING
-  (foundation docs, C4/PlantUML, stack, contracts, coarse user stories in
-  BACKLOG.md) then DEVELOPMENT (stories derived into activities, parallel
-  batches by dependency and touches, documentation-in-code, story-scoped TDD,
-  user approval instead of an agent reviewer). Includes an upgrade path for
-  harnesses already installed. Use when a project needs fast quality gates, a
-  documentation generator, parallel agent execution, or when every change
-  currently runs the full suite. Stack-agnostic: Node/TypeScript,
-  Angular/React/Vue/Svelte, Python, Rust, Go and monorepos.
+  (foundation docs, C4/PlantUML, stack, contracts, coarse user stories in a
+  JSON backlog behind a CLI) then DEVELOPMENT (stories derived into activities,
+  parallel batches by dependency and touches, documentation-in-code,
+  story-scoped TDD, user approval instead of an agent reviewer). Backlog,
+  history and ad-hoc tasks are read and written through commands, never by
+  loading state files. Includes an upgrade path for harnesses already
+  installed. Use when a project needs fast quality gates, a documentation
+  generator, parallel agent execution, or when every change currently runs the
+  full suite. Stack-agnostic: Node/TypeScript, Angular/React/Vue/Svelte, Python,
+  Rust, Go and monorepos.
 ---
 
 # Harness Builder
@@ -103,20 +105,27 @@ The engine is only half the harness. Ship the contract with it:
 
 | File / folder | Responsibility |
 | --- | --- |
-| `AGENTS.md` | Entry point: stage, map, hard rules, workflow, approvals |
-| `.opencode/agent/main-orchestrator.md` | Stage work, story decomposition, batch scheduling, state ownership |
+| `AGENTS.md` | Entry point: stage, commands, map, hard rules, workflow, approvals |
+| `.opencode/agent/main-orchestrator.md` | Stage work, story decomposition, batch scheduling, state ownership through the CLI |
 | `.opencode/agent/task-executor.md` | One activity: claim, document, test, implement, report |
-| `.opencode/plugins/harness-guard.js` | Mechanical enforcement of planning lock, batch claims and `touches` |
+| `.opencode/plugins/harness-guard.js` | Mechanical enforcement of planning lock, batch claims, `touches`, and CLI-only state reads |
 | `opencode.json` (optional) | Shared permissions/safety denies |
-| `BACKLOG.md` | User stories (user-owned, coarse) |
-| `activities.json` | Activities of the selected story (local) |
-| `docs/harness/activities.schema.json` | JSON Schema for `activities.json` (tracked) |
+| `.harness/backlog.json` | User stories (tracked; read only through `backlog`) |
+| `.harness/history.json` | Closed stories and notes, newest first (tracked; read only through `history`) |
+| `.harness/tasks.json` | Ad-hoc work that is not a story (local; never archived) |
+| `.harness/activities.json` | Activities of the selected story (local) |
 | `.harness/state.json` | Stage (tracked) |
-| `progress/current.md` | Live session |
-| `progress/history.md` | Durable record (tracked) |
-| `progress/explore/` | Research notes |
+| `.harness/*.schema.json` | JSON contracts for backlog, history, tasks and activities |
+| `.harness/scripts/*` | Engine, pure lib, spec, bootstrap and the `backlog`/`history`/`task` CLIs |
+| `docs/harness/backlog.md` | Generated view of the backlog (tracked) |
+| `docs/harness/history.md` | Generated view of the history (tracked, newest first) |
 | `docs/planning/*` | Foundation documents and diagrams |
-| `docs/harness/*` | How verification and the harness work |
+
+State is an **interface, not a file**. The agent never opens `backlog.json` or
+`history.json`: `backlog list` prints ids, statuses and titles; `backlog get`
+prints one story; `history get last` prints one entry. The same rule covers
+writing: stories are created, moved and archived through commands. The markdown
+in `docs/harness/` is generated from the JSON and never hand-edited.
 
 There is **no reviewer role**. Review is the user's job, at two explicit
 checkpoints:
@@ -134,10 +143,11 @@ A cold agent must answer three questions without guessing:
 
 ## 4. Work model: stories → activities → tasks
 
-`BACKLOG.md` is **not** replaced by activities. It is the source they come from.
+The backlog is **not** replaced by activities. It is the source they come from,
+and it is stored as JSON behind a CLI so loading it never costs context.
 
 ```
-BACKLOG.md                activities.json                 tasks
+backlog.json              activities.json                 tasks
 user stories  --select--> activities (storyId)  -->  tasks (per activity)
 (coarse)                  (derived just-in-time)          (technical steps)
 ```
@@ -148,7 +158,47 @@ user stories  --select--> activities (storyId)  -->  tasks (per activity)
 - Activities are flat: each carries `storyId`. There is no nested story object.
 - `dependsOn` and `touches` make the plan schedulable.
 
-### Schema
+### Not everything is a story
+
+| Kind | What it is | Where it lives | Archived |
+| --- | --- | --- | --- |
+| **Story** | A product capability the user asks for, with value and acceptance | `.harness/backlog.json` | Yes, with `backlog save` |
+| **Task** | Chore, refactor, config, docs, spike, small fix | `.harness/tasks.json` | No |
+
+A task skips activities, plan approval and history. It does **not** skip gates:
+`--fast` and `--changed` still apply. If a task grows into product behavior, it
+becomes a story; if it produces an architecture decision, it still writes an
+ADR. When in doubt, ask instead of inflating a chore into a story.
+
+### Stories: JSON behind a CLI
+
+| Command | Returns / does |
+| --- | --- |
+| `backlog list` | `US-001  pending  Log in` — no value, no acceptance |
+| `backlog get US-001` | one story, including its ADR links |
+| `backlog add --title ... --value ... [--acceptance ...]` | creates the next `US-00N` |
+| `backlog status US-001 active` | pending / active / awaiting-approval / dropped |
+| `backlog adr add US-001 <path> --trigger <kind>` | links an ADR, with its reason |
+| `backlog save US-001 --summary "..."` | archives to history and removes it from the backlog |
+| `backlog render [--check]` | regenerates or verifies `docs/harness/backlog.md` |
+
+`done` is not a backlog status: a story leaves the backlog only by being
+archived, so nobody can close one without an approval record.
+
+### History: the same rule
+
+| Command | Returns |
+| --- | --- |
+| `history get last` | the newest entry |
+| `history get 2` | the two newest entries |
+| `history get H-0004` | one entry |
+| `history search "text"` | entries matching the text |
+| `history note "text"` | a free note, no story required |
+
+Entries are stored newest first, so `get last` is index 0. `history.json` is
+append-only. `history.md` is generated from it, never edited.
+
+### Activities schema
 
 ```json
 {
@@ -169,7 +219,7 @@ user stories  --select--> activities (storyId)  -->  tasks (per activity)
 }
 ```
 
-- `storyId` — the only story link; must exist in `BACKLOG.md`.
+- `storyId` — the only story link; must exist in `backlog.json`.
 - `dependsOn` — `[]` means it can run in the next batch.
 - `touches` — required path prefixes; two activities in one batch must not
   overlap.
@@ -177,6 +227,15 @@ user stories  --select--> activities (storyId)  -->  tasks (per activity)
   task.
 - No `type`, no `breaking`, no per-task verification level. The step decides the
   gates.
+
+### ADR discipline
+
+An ADR records an architecture decision, not a change. It is allowed only with
+one trigger: `contract`, `data-model`, `security`, `dependency`, `deviation` or
+`cost`. The link carries the trigger, the file must repeat it in a `Trigger:`
+line, and the gate rejects a mismatch. No ADR for renames, formatting, obvious
+choices, small fixes or a local refactor with one obvious path: a decision log
+full of trivia hides the decisions that matter.
 
 ### Derivation example
 
@@ -200,8 +259,9 @@ The tests activity precedes implementation: that is the story-scoped TDD.
 
 | Gate | Proves |
 | --- | --- |
+| `startup-budget` | `AGENTS.md` is under 16 KB (≈4k tokens) |
 | `planning-structure` | `docs/planning/{adr,c4,sequences}` exist |
-| `backlog` | `BACKLOG.md` parses, statuses valid, max 1 active |
+| `backlog` | `backlog.json`, `history.json`, `tasks.json` validate; ADR files match their links; generated views are current |
 | `planning-docs` | overview, architecture, stack, structure, contracts, ADR index, diagrams exist and are not placeholders |
 | `puml` | every `.puml` has balanced `@startuml`/`@enduml` and content |
 | `docsgen-config` | a documentation generator is configured |
@@ -270,7 +330,9 @@ Layer 3 — plugin `harness-guard.js`:
 - during a batch: rejects state writes and any path outside the union of claimed
   `touches`;
 - if the batch is not fully claimed: rejects edits and names the missing
-  activities.
+  activities;
+- blocks the read tool on `backlog.json` and `history.json`, so the agent goes
+  through `backlog get` instead of loading the file.
 
 The asset targets the OpenCode 2.x plugin API: `export default
 Plugin.define({ id, setup })` and `ctx.tool.hook("execute.before", event)`.
@@ -282,11 +344,20 @@ Layer 4 — harness: `--claim` rejects an activity that is not ready or not in t
 current batch; `--activity` rejects changed files outside `touches`.
 
 Honest limit: an agent could still refuse to follow the schedule, but it cannot
-do the work: the plugin blocks the edits.
+do the work: the plugin blocks the edits. A shell `cat` can read the JSON; the
+read hook plus the contract are what make the interface the normal path.
 
 ---
 
 ## 7. Stack detection and the documentation generator
+
+**Adapt the scripts to the target project's stack — do not copy them
+blind.** The assets in `assets/` ship no project commands. Before filling
+any `CONFIG` block, gate or docs-generator setting, detect the stack from
+the manifests, lockfiles and config already in the repo, and use that
+project's own package manager, formatter, linter, type checker, test runner
+and documentation generator. Commands for another stack are never a
+fallback.
 
 Read the manifests before writing commands:
 
@@ -356,6 +427,11 @@ The generator is chosen in **planning**. `--start-dev` fails without one.
    closing an activity, `--story` once for evidence.
 7. **One docsgen run per activity close**, not per save.
 8. **Measure before optimizing further.**
+9. **Budget the startup context.** `AGENTS.md` stays under 16 KB (≈4k tokens)
+   and is enforced by the `startup-budget` gate. Everything else is read on
+   demand: a story by `backlog get`, one history entry by `history get`.
+10. **Never load state to ask a question.** `backlog list` is a few hundred
+    bytes; `backlog.json` with 40 stories is not.
 
 ---
 
@@ -377,22 +453,27 @@ Rules:
 - Do not edit while the harness runs.
 - Verify activities serially, after their executors return.
 - One batch at a time; one story at a time.
-- Document in `progress/current.md` while working.
+- Keep notes with `history note "..."`; state is read with `--stage`, not from a
+  scratchpad file.
 
 ### Approval policy
 
 - The agent presents evidence; the user decides.
 - `--story` exits `3` without approval.
 - `--approve-story` requires the story to be `awaiting-approval` and `--by`.
-- No agent may mark `done` on its own. There is no reviewer role.
+- `backlog save` refuses a story without an approval record.
+- No agent may archive a story on its own. There is no reviewer role.
 
 ### Documentation step
 
 Every activity's first task is documentation:
 
-- decision → ADR + affected planning doc/diagram;
+- architecture decision (one trigger) → ADR + affected planning doc/diagram;
 - new/changed public surface → docstrings in code;
 - no standalone markdown feature docs.
+
+An ADR without a trigger is noise: renames, formatting, small fixes and obvious
+choices get a docstring, not a record.
 
 The linter enforces docblock presence. If those rules are off, turn them on
 before claiming the documentation policy.
@@ -411,39 +492,48 @@ Copy, do not reconstruct:
 | `assets/opencode/agent/task-executor.md.tmpl` | `.opencode/agent/task-executor.md` |
 | `assets/opencode/plugins/harness-guard.js.tmpl` | `.opencode/plugins/harness-guard.js` |
 | `assets/opencode.json.tmpl` | `opencode.json` |
-| `assets/BACKLOG.md.tmpl` | `BACKLOG.md` |
+| `assets/build_harness.mjs.tmpl` | `.harness/scripts/build_harness.mjs` |
+| `assets/harness.mjs.tmpl` | `.harness/scripts/harness.mjs` |
+| `assets/harness-lib.mjs.tmpl` | `.harness/scripts/harness-lib.mjs` |
+| `assets/harness-lib.spec.mjs.tmpl` | `.harness/scripts/harness-lib.spec.mjs` |
+| `assets/backlog.mjs.tmpl` | `.harness/scripts/backlog.mjs` |
+| `assets/history.mjs.tmpl` | `.harness/scripts/history.mjs` |
+| `assets/task.mjs.tmpl` | `.harness/scripts/task.mjs` |
+| `assets/backlog.schema.json` | `.harness/backlog.schema.json` |
+| `assets/history.schema.json` | `.harness/history.schema.json` |
+| `assets/tasks.schema.json` | `.harness/tasks.schema.json` |
+| `assets/activities.schema.json` | `.harness/activities.schema.json` |
 | `assets/docs/planning/*.tmpl` | `docs/planning/*` (overview, architecture, stack, structure, contracts) |
 | `assets/docs/planning/adr/*.tmpl` | `docs/planning/adr/` (index + template) |
 | `assets/docs/planning/c4/*.tmpl` | `docs/planning/c4/` (context, container, component) |
 | `assets/docs/planning/sequences/login.puml.tmpl` | `docs/planning/sequences/` |
 | `assets/docs/harness/*.md.tmpl` | `docs/harness/*` |
 | `assets/verification.md.tmpl` | `docs/harness/verification.md` |
-| `assets/progress/current.md.tmpl` | `progress/current.md` |
-| `assets/progress/history.md.tmpl` | `progress/history.md` |
-| `assets/build_harness.mjs.tmpl` | `scripts/build_harness.mjs` |
-| `assets/harness.mjs.tmpl` | `scripts/harness.mjs` |
-| `assets/harness-lib.mjs.tmpl` | `scripts/harness-lib.mjs` |
-| `assets/harness-lib.spec.mjs.tmpl` | `scripts/harness-lib.spec.mjs` |
-| `assets/activities.schema.json` | `docs/harness/activities.schema.json` |
 | `assets/package.scripts.json.tmpl` | merge into `package.json` |
 | `assets/GIT_TRACKING.md` | `docs/harness/git-tracking.md` |
 | `assets/gitignore.tmpl` | `.gitignore` |
 | `assets/ignores.txt` | `.prettierignore`, `.eslintignore`, structure walk |
 
-`activities.json` is created with
-`"$schema": "./docs/harness/activities.schema.json"` so editors validate it from
-the new location. The schema is tracked; `activities.json` stays local.
+`build_harness.mjs` creates `.harness/backlog.json`, `history.json`,
+`tasks.json`, `activities.json` and both views; `activities.json` points at
+`./activities.schema.json` because the schema now sits next to it. The schemas
+and the scripts are tracked; `activities.json` and `tasks.json` are local.
 
 ### Placeholders
 
 `{{PROJECT_NAME}}`, `{{STACK}}`, `{{PACKAGE_MANAGER}}`, `{{HARNESS_CMD}}`,
-`{{TEST_CMD}}`, `{{BUILD_CMD}}`, `{{DOCSGEN_CMD}}`, `{{FORMAT_CMD}}`,
-`{{LINT_CMD}}`, `{{TYPE_CMD}}`, `{{TARGET_TEST_CMD}}`, `{{SOURCE_DIR}}`,
-`{{DOCS_DIR}}`, `{{REPO_MAP_ROWS}}`, `{{LAYOUT_TREE}}`, `{{QUALITY_GATES}}`,
-`{{TREE}}`, `{{FILE_SET}}`, `{{TEST_LOCATION}}`, `{{LANGUAGE}}`,
-`{{FORMATTER}}`, `{{LINTER}}`, `{{MAX_LINE}}`, `{{TEST_RUNNER}}`,
-`{{GENERATED_DOCS}}`, `{{PLANNING_DOCS}}`, `{{CODE_ROOTS}}`, `{{TEST_ROOTS}}`,
-`{{IGNORE_DIRS}}`, `{{STAGE}}`.
+`{{BACKLOG_CMD}}`, `{{HISTORY_CMD}}`, `{{TASK_CMD}}`, `{{TEST_CMD}}`,
+`{{BUILD_CMD}}`, `{{DOCSGEN_CMD}}`, `{{FORMAT_CMD}}`, `{{LINT_CMD}}`,
+`{{TYPE_CMD}}`, `{{TARGET_TEST_CMD}}`, `{{SOURCE_DIR}}`, `{{DOCS_DIR}}`,
+`{{REPO_MAP_ROWS}}`, `{{LAYOUT_TREE}}`, `{{QUALITY_GATES}}`, `{{TREE}}`,
+`{{FILE_SET}}`, `{{TEST_LOCATION}}`, `{{LANGUAGE}}`, `{{FORMATTER}}`,
+`{{LINTER}}`, `{{MAX_LINE}}`, `{{TEST_RUNNER}}`, `{{GENERATED_DOCS}}`,
+`{{PLANNING_DOCS}}`, `{{CODE_ROOTS}}`, `{{TEST_ROOTS}}`, `{{IGNORE_DIRS}}`,
+`{{STAGE}}`.
+
+Typical values: `{{HARNESS_CMD}}` = `node .harness/scripts/harness.mjs`,
+`{{BACKLOG_CMD}}` = `node .harness/scripts/backlog.mjs`, and the same shape for
+history and task.
 
 The docs gate checks word count, not truth. Replace every placeholder and delete
 the HTML replacement comments before declaring the harness ready. The
@@ -453,7 +543,10 @@ contains one is not a foundation.
 
 ### Filling `harness.mjs`
 
-Replace the `CONFIG` block:
+Replace the `CONFIG` block with the target project's stack — package
+manager, formatter/linter, type checker, build, test runner and docs
+generator per section 7. A template gate command left as another stack's
+command is a bug, not a default:
 
 - `codeRoots` — changed files that count as code.
 - `testRoots` — roots searched for sibling specs.
@@ -476,22 +569,28 @@ optional gates to `null`. `docsgen` is required in practice.
 Put the policy in `docs/harness/git-tracking.md`; start `.gitignore` from
 `assets/gitignore.tmpl`.
 
-**Track:** source, tests, `BACKLOG.md`, `.harness/state.json`,
-`docs/planning/**`, `docs/harness/**`, `AGENTS.md`, `.opencode/agent/*`,
-`.opencode/plugins/*`, `opencode.json`, harness scripts, manifests and one
-lockfile, formatter/linter/test config, `progress/history.md`,
-`progress/explore/.gitkeep`, `.env.example`.
+**Track:** source, tests, `.harness/backlog.json`, `.harness/history.json`,
+`.harness/state.json`, `.harness/*.schema.json`, `.harness/scripts/**`,
+`docs/planning/**`, `docs/harness/**` (including the generated `backlog.md` and
+`history.md`), `AGENTS.md`, `.opencode/agent/*`, `.opencode/plugins/*`,
+`opencode.json`, manifests and one lockfile, formatter/linter/test config,
+`.env.example`.
 
-**Do not track:** dependencies, build output, generated documentation,
-framework/test caches, logs, secrets, `activities.json`,
-`.harness/schedule.json`, `.harness/claims/**`, `.harness/approvals.json`,
-`progress/current.md`.
+**Do not track:** dependencies, build output, generated API documentation,
+framework/test caches, logs, secrets, `.harness/activities.json`,
+`.harness/tasks.json`, `.harness/schedule.json`, `.harness/claims/**`,
+`.harness/approvals.json`.
+
+The pattern is `/.harness/*` plus explicit `!` re-includes. Re-including a file
+inside an ignored directory does not work if the directory itself is excluded,
+so never ignore `/.harness/`.
 
 Verify:
 
 ```bash
-git check-ignore -v activities.json .harness/schedule.json progress/current.md
-git ls-files .harness/ docs/planning/ progress/
+git check-ignore -v .harness/activities.json .harness/tasks.json .harness/schedule.json
+git check-ignore -v .harness/backlog.json .harness/scripts/harness.mjs
+git ls-files .harness/ docs/planning/ docs/harness/
 git status --ignored --short | head -40
 ```
 
@@ -504,11 +603,25 @@ release blocker, not a gate.
 
 | Check | Target |
 | --- | --- |
+| `AGENTS.md` size | ≤ 16 KB (≈4k tokens); `startup-budget` fails above |
 | `--planning` on a complete foundation | green, < 2 s |
 | `--planning` on a missing diagram | red with the file name |
+| `--planning` with a stale `backlog.md` | red, `render --check` names the file |
+| `--planning` with an `AGENTS.md` over budget | red |
+| `backlog list` | ids, statuses and titles only |
+| `backlog get US-001` | one story, including ADRs |
+| `backlog save` without approval | exit ≠ 0 |
+| `backlog save` on an approved story | history entry added, story removed, activities cleared |
+| `backlog save` twice | exit ≠ 0 (already archived) |
+| `history get last` | newest entry |
+| `history get 2` | the two newest entries |
+| `history search "text"` | case-insensitive matches |
+| `task add/start/done` | no history entry written |
+| `backlog adr add` with a wrong `--trigger` | exit ≠ 0 |
+| `backlog adr add` with `Trigger:` mismatch | exit ≠ 0 |
 | `--activity` in planning | exit ≠ 0 with `[BLOCKED]` |
 | `--start-dev` without `--user-approved` | exit ≠ 0 |
-| `--start-dev --user-approved` | writes development state + history |
+| `--start-dev --user-approved` | writes development state + a stage history entry |
 | `--schedule` with independent activities | parallel batch |
 | `--schedule` with overlapping `touches` | serial batches |
 | `--claim` outside the current batch | exit ≠ 0 |
@@ -522,12 +635,13 @@ release blocker, not a gate.
 | plugin: edit before batch complete | rejected |
 | plugin: state edit during batch | rejected |
 | plugin: edit inside claimed `touches` | allowed |
+| plugin: read `backlog.json` | rejected |
 | plugin: loads in OpenCode 2.x | no `failed to load plugin` in the server log |
-| `node --test scripts/harness-lib.spec.mjs` | green, < 1 s |
+| `node --test .harness/scripts/harness-lib.spec.mjs` | green, < 1 s |
 
 Use a temporary fixture with stubbed gate commands before wiring real ones. The
-shipped spec covers backlog parsing, plan validation, batching, claim checks,
-touches matching and mode resolution.
+shipped spec covers backlog/history/task validation, ADR rules, rendering,
+batching, claim checks, touches matching and mode resolution.
 
 ---
 
@@ -544,6 +658,10 @@ touches matching and mode resolution.
 | Relying on `dependsOn` only | Two "independent" activities edit the same ADR index or migration folder |
 | No `touches` | Cannot verify scope; parallel agents corrupt each other |
 | Markdown feature specs | They duplicate the code and go stale; use docstrings + ADR |
+| Reading the backlog or history JSON | It floods the context; `list` then `get` one story is the interface |
+| Hand-editing generated views | `backlog.md`/`history.md` drift from the JSON; regenerate them |
+| A story for every chore | Ceremony without product value; use `task` |
+| An ADR per change | Trivia hides the decisions that matter; require a trigger |
 | `docsgen` configured but never run | The docs drift silently; run it at activity close |
 | Docblock rules disabled | The documentation policy is a lie |
 | Full gate after every edit | The harness gets bypassed |
@@ -563,18 +681,23 @@ has history, in-flight work and a foundation that may not exist yet. Use the
 upgrade procedure instead of the build sequence:
 
 1. **Inventory read-only** — detect the old CLI (`--for-task`, `--dev-build`),
-   typed activities, the reviewer role and the missing planning docs.
+   typed activities, the reviewer role, `BACKLOG.md`/`progress/**` and the
+   missing planning docs.
 2. **Branch and back up** — never migrate on top of uncommitted work, never
-   rewrite git history, never delete `progress/history.md`.
-3. **Replace the engine** — copy the new `harness.mjs`, `harness-lib.mjs`, spec,
-   bootstrap and plugin; run the pure-logic tests before anything else.
-4. **Reconstruct the foundation** — reverse-engineer `docs/planning/**` from the
+   rewrite git history, never delete the old `history.md`.
+3. **Replace the engine** — copy the new `.harness/scripts/*`, schemas and
+   plugin; run the pure-logic tests before anything else.
+4. **Import the state once** — create `backlog.json` by replaying the old
+   `BACKLOG.md` through `backlog add` (one call per story), and seed
+   `history.json` from the old `history.md` with `history note` entries. After
+   that, the markdown is generated, never the source.
+5. **Reconstruct the foundation** — reverse-engineer `docs/planning/**` from the
    real code and the old docs; label reconstructed decisions; ask the user for
-   intent. Create `BACKLOG.md` from pending work, not from old activities.
-5. **Handle documentation debt** — enable the generator and docblock rules; where
+   intent. Create stories from pending work, not from old activities.
+6. **Handle documentation debt** — enable the generator and docblock rules; where
    legacy code fails, create a visible baseline plus a backlog story, never a
    silent skip.
-6. **Enter development** — finish planning, run `--start-dev --user-approved`,
+7. **Enter development** — finish planning, run `--start-dev --user-approved`,
    then verify the protocol on the first real story.
 
 Stop for user approval at the inventory, the reconstructed foundation and the
@@ -586,29 +709,34 @@ instruction: `references/migrating-existing-harness.md`.
 Follow the same order you want the project to follow:
 
 1. **Detect** — manifests, package manager, test runner, doc generator.
-2. **Contract** — `AGENTS.md`, agent roles, plugin, `opencode.json`, `BACKLOG.md`,
-   `progress/`, `docs/harness/*`, git policy.
+2. **Contract** — `AGENTS.md`, agent roles, plugin, `opencode.json`,
+   `.harness/` skeleton, `docs/harness/*`, git policy.
 3. **Foundation** — `docs/planning/*` and PlantUML diagrams, filled with the
    project's real decisions (never placeholders).
-4. **Bootstrap** — `scripts/build_harness.mjs` creates `.harness/state.json`,
-   `activities.json`, `BACKLOG.md`, `progress/*`, planning folders only when
-   missing.
+4. **Bootstrap** — `.harness/scripts/build_harness.mjs` creates `state.json`,
+   `backlog.json`, `history.json`, `tasks.json`, `activities.json`, both views
+   and the planning folders, only when missing.
 5. **Test the engine** — copy the pure lib + spec; make it green in under 1 s.
-6. **Implement the engine** — copy `harness.mjs`, fill `CONFIG`, wire the stage,
-   schedule, claim, activity and story commands.
+6. **Implement the engine** — copy `harness.mjs` and the three wrappers, fill
+   `CONFIG`, wire the stage, schedule, claim, activity, story, backlog, history
+   and task commands.
 7. **Test the protocol** — fixture with stubbed gates: planning lock, batch
-   scheduling, claims, touches, approval exit `3`.
+   scheduling, claims, touches, approval exit `3`, save-and-archive.
 8. **Test the plugin** — planning lock, incomplete batch, state lock, scope
-   union.
+   union, CLI-only reads.
 9. **Wire** — run the real commands, add ignores, fix false positives.
-10. **Accept** — run the validation matrix and record real timings.
-11. **Document** — update the stack reference and pending optimizations.
+10. **Accept** — run the validation matrix, measure `AGENTS.md` size and record
+    real timings.
+11. **Document** — record the detected stack, the gate commands chosen for
+    it and pending optimizations in the project docs.
 
 ## Source-of-truth rule
 
 If the project says X, teach X. If the project says nothing, do not invent it.
-Stack-specific rules go in `references/stacks/`. Universal rules stay in this
-file and in `references/lessons.md`.
+There are no per-stack reference files: the agent detects the stack from the
+target project and adapts the harness scripts, gates and docs generator to
+it. Universal rules stay in this file and in `references/lessons.md`; the
+target project's own manifests and docs are the source for stack specifics.
 
 Read `references/lessons.md` before changing the scheduling or gate semantics.
 Every lesson there has a symptom, a cause, a fix and a number.

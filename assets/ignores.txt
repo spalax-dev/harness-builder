@@ -54,8 +54,15 @@ docs/api/
 docs/site/
 _build/
 
-# Harness session state and editor noise
-.harness/
+# Harness: ignore the data, never the code.
+# .harness/scripts/ is project code: keep it linted and formatted. Only the
+# execution state (schedule, claims, approvals, activities, tasks) is ignored.
+.harness/schedule.json
+.harness/claims/
+.harness/approvals.json
+.harness/activities.json
+.harness/tasks.json
+.harness/last-story.json
 .harness-cache/
 *.log
 .DS_Store

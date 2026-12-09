@@ -31,7 +31,8 @@ canonical repo; treat them as order-of-magnitude evidence, not promises.
   defended the wrong contract.
 - **Cause:** "docs → test → implement" was applied to the whole repository,
   including requirements that were not understood yet.
-- **Fix:** keep coarse user stories in `BACKLOG.md`; derive activities only for
+- **Fix:** keep coarse user stories in the JSON backlog (read through `backlog
+  list|get`); derive activities only for
   the selected story; apply TDD inside that story (tests activity before the
   implementation activity).
 - **Evidence:** the backlog is intentionally sparse; `open questions` is where
@@ -45,7 +46,7 @@ canonical repo; treat them as order-of-magnitude evidence, not promises.
 - **Symptom:** 50 user stories became 80 activities before any work started. Most
   activities were wrong, and the plan became a second backlog nobody trusted.
 - **Cause:** decomposition was treated as a planning deliverable.
-- **Fix:** `activities.json` holds only the selected story's activities. Its
+- **Fix:** `.harness/activities.json` holds only the selected story's activities. Its
   activities carry `storyId`; there is no story object and no cross-story plan.
 - **Evidence:** the scheduler and the validator only look at one `storyId` at a
   time.
@@ -63,7 +64,7 @@ canonical repo; treat them as order-of-magnitude evidence, not promises.
   and no re-planning phase.
 - **Evidence:** the state file is tracked in git; `--start-dev` requires
   `--user-approved`; development commands are `[BLOCKED]` in planning.
-- **Source:** `.harness/state.json`, `scripts/harness.mjs`.
+- **Source:** `.harness/state.json`, `.harness/scripts/harness.mjs`.
 
 ---
 
@@ -142,9 +143,9 @@ canonical repo; treat them as order-of-magnitude evidence, not promises.
 - **Symptom:** a fresh clone did not know whether the project was in planning or
   development; an agent tried to re-plan a built project.
 - **Cause:** all harness state was treated as local session noise.
-- **Fix:** `.harness/state.json` is tracked (it is a project decision);
-  `activities.json`, the schedule, claims, approvals and `progress/current.md`
-  stay local.
+- **Fix:** `.harness/state.json`, `backlog.json` and `history.json` are tracked
+  (they are the project's decisions and memory); `activities.json`, `tasks.json`,
+  the schedule, claims and approvals stay local.
 - **Evidence:** `git check-ignore` distinguishes them; the plugin reads the same
   file.
 - **Source:** `assets/GIT_TRACKING.md`, `assets/gitignore.tmpl`.
@@ -161,7 +162,7 @@ canonical repo; treat them as order-of-magnitude evidence, not promises.
   (contract after build).
 - **Evidence:** documented target **70–85 s**; app tests alone are ~51 s, so full
   cannot go below that without splitting the suite.
-- **Source:** canonical `scripts/harness.mjs`; `docs/harness/verification.md`.
+- **Source:** canonical `.harness/scripts/harness.mjs`; `docs/harness/verification.md`.
 
 ---
 
@@ -220,11 +221,11 @@ canonical repo; treat them as order-of-magnitude evidence, not promises.
 - **Symptom:** a working `harness.mjs` existed, but a cold agent invented its own
   workflow.
 - **Cause:** no entry point, roles, tracker or durable docs.
-- **Fix:** ship `AGENTS.md`, the orchestrator/executor roles, the plugin, the
-  progress files and `docs/harness/*` with the engine.
+- **Fix:** ship `AGENTS.md`, the orchestrator/executor roles, the plugin and
+  `docs/harness/*` with the engine.
 - **Evidence:** a cold agent must answer: where am I (`--stage`), what do I run
   (`--fast`/`--activity`/`--story`), when is it done (approval protocol).
-- **Source:** `AGENTS.md`, `.opencode/agent/*`, `progress/*`.
+- **Source:** `AGENTS.md`, `.opencode/agent/*`, `docs/harness/*`.
 
 ---
 
@@ -249,3 +250,30 @@ canonical repo; treat them as order-of-magnitude evidence, not promises.
 - **Evidence:** baseline **118.65 s**; final full **98.26–104.35 s**; target
   **70–85 s**.
 - **Source:** activity #58 baseline and acceptance logs.
+
+---
+
+## 19. The backlog is an interface, not a file
+
+- **Symptom:** with 40 stories in one markdown file, every session loaded the
+  whole backlog to answer "what is there?", and a week of context went to stories
+  nobody was working on.
+- **Cause:** the backlog was stored as a document the agent read directly.
+- **Fix:** store stories in `.harness/backlog.json` and expose `list` (ids and
+  titles), `get <id>` (one story), `add`, `status`, `adr add` and `save`. History
+  follows the same shape (`get last`, `get N`, `search`). The markdown views are
+  generated from the JSON.
+- **Evidence:** `backlog list` prints one line per story; `history get last` one
+  entry; the plugin rejects reading the JSON with the read tool.
+- **Source:** `.harness/scripts/harness.mjs`, `.harness/scripts/harness-lib.mjs`.
+
+## 20. Not every change is a product story
+
+- **Symptom:** chores and one-line fixes were forced through value, acceptance,
+  activities and approval, so the ceremony cost more than the change.
+- **Cause:** one work type for everything.
+- **Fix:** `task add|start|done` for chores, refactors, config, docs and spikes;
+  local, never archived, same gates. A story is reserved for product capability.
+- **Evidence:** `tasks.json` is separate from backlog and history; closing a task
+  writes no history entry.
+- **Source:** `.harness/scripts/harness.mjs`, `docs/harness/development.md`.
